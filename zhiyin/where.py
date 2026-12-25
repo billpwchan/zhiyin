@@ -108,7 +108,8 @@ def sift(songs: list[dict], fetch: bool = True, at: tuple[str, ...] | None = Non
 def refused(uid: str | None = None) -> set[str]:
     """Songs that failed for this listener and will again. At times YouTube refuses an address everything (one
     listener's 275 songs in two evenings, most of which played for them the next day), which says nothing about the
-    songs: a failure counts when the song is gone or barred where they are, or when it came on two days."""
+    songs: a failure counts when the song is gone or barred where they are, when it came on two days, or when nothing
+    is known of the song (`sweep` sees to it that something is, wherever YouTube can be asked)."""
     uid = uid or store.uid()
     days = {r["vid"]: r["n"] for r in store.db().execute(
         "select vid, count(distinct date(ts, 'unixepoch', 'localtime')) n from plays where uid=? and ev='error' and test=0 "
@@ -116,7 +117,7 @@ def refused(uid: str | None = None) -> set[str]:
     if not days:
         return set()
     f, at = facts(days, False), places(uid, False)
-    return {v for v, n in days.items() if n > 1 or (v in f and (f[v]["gone"] or (len(at) == 1 and shut(f[v], at[0]))))}
+    return {v for v, n in days.items() if n > 1 or v not in f or f[v]["gone"] or (len(at) == 1 and shut(f[v], at[0]))}
 
 
 def sweep() -> None:

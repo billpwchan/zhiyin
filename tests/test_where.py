@@ -110,7 +110,7 @@ def test_a_song_that_fails_takes_the_ones_like_it_along(listener, monkeypatch):
 
 
 def test_an_evening_youtube_refused_everything_is_not_held_against_the_songs(listener):
-    know(a=(None, "CN", 0), b=(None, "", 0), d=(None, "US", 0), gone=(None, "", 1), free=(None, "", 0))
+    know(a=(None, "CN", 0), b=(None, "", 0), c=(None, "", 0), d=(None, "US", 0), gone=(None, "", 1), free=(None, "", 0))
     played(listener, "error", "a", "b", "c", "d", "gone")
     assert where.places(listener) == ()
     assert where.refused(listener) == {v("gone")["vid"]}
