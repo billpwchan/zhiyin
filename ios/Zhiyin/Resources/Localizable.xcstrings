@@ -1,0 +1,1958 @@
+{
+ "sourceLanguage": "zh-Hans",
+ "version": "1.0",
+ "strings": {
+  "播放今天的歌单": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "播放今天的歌單"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play today’s songs"
+     }
+    }
+   }
+  },
+  "从头播放知音今天排好的歌": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "從頭播放知音今天排好的歌"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Plays the list Zhiyin made for today, from the top"
+     }
+    }
+   }
+  },
+  "今天的歌单": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "今天的歌單"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Today’s songs"
+     }
+    }
+   }
+  },
+  "下一首放《%@》": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "下一首放《%@》"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” plays next"
+     }
+    }
+   }
+  },
+  "《%@》先不放了": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "《%@》先不放了"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” won’t play for now"
+     }
+    }
+   }
+  },
+  "《%@》不再推荐": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "《%@》不再推薦"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” won’t be suggested again"
+     }
+    }
+   }
+  },
+  "《%@》不会再出现": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "《%@》不會再出現"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” won’t come up again"
+     }
+    }
+   }
+  },
+  "Apple Music 里没有《%@》，换下一首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apple Music 沒有《%@》，換下一首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” isn’t on Apple Music. On to the next one"
+     }
+    }
+   }
+  },
+  "YouTube 现在不给你的网络放歌，换个网络再试": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube 現在不讓你的網路放歌，換個網路再試"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube isn’t playing songs on this network. Try another one"
+     }
+    }
+   }
+  },
+  "《%@》在你那里放不了，换下一首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "《%@》在你那裡放不了，換下一首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” can’t be played where you are. On to the next one"
+     }
+    }
+   }
+  },
+  "YouTube 播放窗口": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube 播放視窗"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube player"
+     }
+    }
+   }
+  },
+  "你喜欢 %lld 首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你喜歡 %lld 首"
+     }
+    },
+    "en": {
+     "variations": {
+      "plural": {
+       "one": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "You like %lld song"
+        }
+       },
+       "other": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "You like %lld songs"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "播放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "播放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play"
+     }
+    }
+   }
+  },
+  "你喜欢的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你喜歡的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Songs you like"
+     }
+    }
+   }
+  },
+  "大家听得最多的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "大家聽得最多的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Most played"
+     }
+    }
+   }
+  },
+  "你还没喜欢过的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你還沒喜歡過的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ones you haven’t liked yet"
+     }
+    }
+   }
+  },
+  "专辑": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "專輯"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Albums"
+     }
+    }
+   }
+  },
+  "单曲": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "單曲"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Singles"
+     }
+    }
+   }
+  },
+  "相近的歌手": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "相近的歌手"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Similar artists"
+     }
+    }
+   }
+  },
+  "YouTube Music 里没有这位的歌手页": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube Music 沒有這位的歌手頁"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube Music has no page for this artist"
+     }
+    }
+   }
+  },
+  "%lld 首，你喜欢 %lld 首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld 首，你喜歡 %lld 首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%1$lld songs, you like %2$lld"
+     }
+    }
+   }
+  },
+  "%lld 首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld 首"
+     }
+    },
+    "en": {
+     "variations": {
+      "plural": {
+       "one": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "%lld song"
+        }
+       },
+       "other": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "%lld songs"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "知音": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "知音"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Zhiyin"
+     }
+    }
+   }
+  },
+  "每天早上，从你喜欢的歌里排好一张新歌单。": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "每天早上，從你喜歡的歌裡排好一張新歌單。"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A new list every morning, made from the songs you like."
+     }
+    }
+   }
+  },
+  "登录": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登入"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sign in"
+     }
+    }
+   }
+  },
+  "用你在知音网站上的账号": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "用你在知音網站上的帳戶"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "With your account from the Zhiyin website"
+     }
+    }
+   }
+  },
+  "没有登录成功，再试一次": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有登入成功，再試一次"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "That didn’t work. Try again"
+     }
+    }
+   }
+  },
+  "账号与播放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "帳戶與播放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Account and playback"
+     }
+    }
+   }
+  },
+  "关闭": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "關閉"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Close"
+     }
+    }
+   }
+  },
+  "用什么放歌": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "用甚麼放歌"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play songs with"
+     }
+    }
+   }
+  },
+  "视频窗口要留在屏幕上，锁屏或离开知音就停": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "影片視窗要留在螢幕上，鎖屏或離開知音就停"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The video stays on screen; it stops when you lock the phone or leave Zhiyin"
+     }
+    }
+   }
+  },
+  "看看 Apple Music": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "看看 Apple Music"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "See Apple Music"
+     }
+    }
+   }
+  },
+  "去系统设置里允许": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "去系統設定裡允許"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Allow it in Settings"
+     }
+    }
+   }
+  },
+  "账号": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "帳戶"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Account"
+     }
+    }
+   }
+  },
+  "在网站上管理账号": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在網站上管理帳戶"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Manage your account on the website"
+     }
+    }
+   }
+  },
+  "语言": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "語言"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Language"
+     }
+    }
+   }
+  },
+  "隐私": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "私隱"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Privacy"
+     }
+    }
+   }
+  },
+  "退出登录": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登出"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sign out"
+     }
+    }
+   }
+  },
+  "退出后，这台手机上的曲库会删掉": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登出後，這部手機上的曲庫會刪掉"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Signing out removes your library from this phone"
+     }
+    }
+   }
+  },
+  "整首播放，锁屏也不停": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "整首播放，鎖屏也不停"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Whole songs, and they keep playing when the phone is locked"
+     }
+    }
+   }
+  },
+  "这个 Apple 账号还没有订阅": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "這個 Apple 帳戶還沒有訂閱"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This Apple Account has no subscription yet"
+     }
+    }
+   }
+  },
+  "还没有允许知音使用 Apple Music": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "還沒有允許知音使用 Apple Music"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Zhiyin isn’t allowed to use Apple Music yet"
+     }
+    }
+   }
+  },
+  "整首播放，锁屏也不停；需要订阅": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "整首播放，鎖屏也不停；需要訂閱"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Whole songs, also when the phone is locked. Needs a subscription"
+     }
+    }
+   }
+  },
+  "全部": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "全部"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "All"
+     }
+    }
+   }
+  },
+  "国语": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "國語"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mandarin"
+     }
+    }
+   }
+  },
+  "粤语": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "粵語"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cantonese"
+     }
+    }
+   }
+  },
+  "韩语": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "韓語"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Korean"
+     }
+    }
+   }
+  },
+  "日语": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "日語"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Japanese"
+     }
+    }
+   }
+  },
+  "英语": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "英語"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "English"
+     }
+    }
+   }
+  },
+  "纯音乐": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "純音樂"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Instrumental"
+     }
+    }
+   }
+  },
+  "我的音乐": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "我的音樂"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "My music"
+     }
+    }
+   }
+  },
+  "随机": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "隨機"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Shuffle"
+     }
+    }
+   }
+  },
+  "排序": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "排序"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sort"
+     }
+    }
+   }
+  },
+  "按时间": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按時間"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "By date"
+     }
+    }
+   }
+  },
+  "按歌手": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按歌手"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "By artist"
+     }
+    }
+   }
+  },
+  "常听": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "常聽"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Most played by you"
+     }
+    }
+   }
+  },
+  "一行放几首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "一行放幾首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Songs per row"
+     }
+    }
+   }
+  },
+  "这里还没有歌": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "這裡還沒有歌"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No songs here yet"
+     }
+    }
+   }
+  },
+  "只喜欢过一首的歌手": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "只喜歡過一首的歌手"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Artists you like one song by"
+     }
+    }
+   }
+  },
+  "年份": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "年份"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Year"
+     }
+    }
+   }
+  },
+  "你还没听过的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你還沒聽過的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "You haven’t heard these"
+     }
+    }
+   }
+  },
+  "你的 %lld 首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你的 %lld 首"
+     }
+    },
+    "en": {
+     "variations": {
+      "plural": {
+       "one": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "Your %lld song"
+        }
+       },
+       "other": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "Your %lld songs"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "收起": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "收起"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Close player"
+     }
+    }
+   }
+  },
+  "歌词": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "歌詞"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lyrics"
+     }
+    }
+   }
+  },
+  "播放到别的设备": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "播放到別的裝置"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play on another device"
+     }
+    }
+   }
+  },
+  "在 YouTube Music 里打开": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在 YouTube Music 開啟"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Open in YouTube Music"
+     }
+    }
+   }
+  },
+  "接下来": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "接下來"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Up next"
+     }
+    }
+   }
+  },
+  "专辑：%@": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "專輯：%@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Album: %@"
+     }
+    }
+   }
+  },
+  "不想听这首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不想聽這首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not this one"
+     }
+    }
+   }
+  },
+  "上一首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "上一首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Previous"
+     }
+    }
+   }
+  },
+  "暂停": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "暫停"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pause"
+     }
+    }
+   }
+  },
+  "下一首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "下一首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Next"
+     }
+    }
+   }
+  },
+  "播放到": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "播放到"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play songs with"
+     }
+    }
+   }
+  },
+  "分享这首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分享這首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Share this song"
+     }
+    }
+   }
+  },
+  "更多": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "更多"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "More"
+     }
+    }
+   }
+  },
+  "进度": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "進度"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Position"
+     }
+    }
+   }
+  },
+  "这首没有找到歌词": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "這首沒有找到歌詞"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No lyrics found for this one"
+     }
+    }
+   }
+  },
+  "不再喜欢": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不再喜歡"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unlike"
+     }
+    }
+   }
+  },
+  "喜欢": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "喜歡"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Like"
+     }
+    }
+   }
+  },
+  "下一首放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "下一首放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play next"
+     }
+    }
+   }
+  },
+  "分享": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分享"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Share"
+     }
+    }
+   }
+  },
+  "不想听": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不想聽"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not for me"
+     }
+    }
+   }
+  },
+  "新": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "新"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "New"
+     }
+    }
+   }
+  },
+  "再听": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "再聽"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Again"
+     }
+    }
+   }
+  },
+  "返回": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "返回"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Back"
+     }
+    }
+   }
+  },
+  "这一页没有读出来": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "這一頁沒有讀出來"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This page didn’t load"
+     }
+    }
+   }
+  },
+  "再试一次": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "再試一次"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Try again"
+     }
+    }
+   }
+  },
+  "没有连上知音": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有連上知音"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Couldn’t reach Zhiyin"
+     }
+    }
+   }
+  },
+  "今天": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "今天"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Today"
+     }
+    }
+   }
+  },
+  "搜索": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "搜尋"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Search"
+     }
+    }
+   }
+  },
+  "打开播放页": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "打開播放頁"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Open player"
+     }
+    }
+   }
+  },
+  "撤销": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "復原"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Undo"
+     }
+    }
+   }
+  },
+  "「%@」排好了": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "「%@」排好了"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@” is ready"
+     }
+    }
+   }
+  },
+  "没有排出来，换个说法再试": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有排出來，換個說法再試"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Couldn’t make a list from that. Try saying it another way"
+     }
+    }
+   }
+  },
+  "没有连上，稍后再试": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有連上，稍後再試"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No connection. Try again later"
+     }
+    }
+   }
+  },
+  "歌名、歌手，或者一句话": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "歌名、歌手，或者一句話"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A song, an artist, or a sentence"
+     }
+    }
+   }
+  },
+  "清空": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "清空"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clear"
+     }
+    }
+   }
+  },
+  "你说过的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你說過的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lists you asked for"
+     }
+    }
+   }
+  },
+  "你放得最多的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你放得最多的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "You play these most"
+     }
+    }
+   }
+  },
+  "你的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Yours"
+     }
+    }
+   }
+  },
+  "按这句话排一张歌单": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按這句話排一張歌單"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Make a list from this"
+     }
+    }
+   }
+  },
+  "「%@」": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "「%@」"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“%@”"
+     }
+    }
+   }
+  },
+  "歌手": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "歌手"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Artists"
+     }
+    }
+   }
+  },
+  "没有找到。换个写法，或者只写歌手名试试。": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有找到。換個寫法，或者只寫歌手名試試。"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nothing found. Try another spelling, or only the artist."
+     }
+    }
+   }
+  },
+  "现在连不上，只能找到你自己的歌。": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "現在連不上，只能找到你自己的歌。"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No connection, so only your own songs can be found."
+     }
+    }
+   }
+  },
+  "正在排「%@」": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "正在排「%@」"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Making “%@”"
+     }
+    }
+   }
+  },
+  "大约一分钟，可以先去听别的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "大約一分鐘，可以先去聽別的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "About a minute. Keep listening meanwhile"
+     }
+    }
+   }
+  },
+  "全部 %lld 首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "全部 %lld 首"
+     }
+    },
+    "en": {
+     "variations": {
+      "plural": {
+       "one": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "All %lld song"
+        }
+       },
+       "other": {
+        "stringUnit": {
+         "state": "translated",
+         "value": "All %lld songs"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "往年的这几天，你喜欢上的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "往年的這幾天，你喜歡上的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Liked this week in other years"
+     }
+    }
+   }
+  },
+  "有一阵没听了": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "有一陣沒聽了"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "It’s been a while"
+     }
+    }
+   }
+  },
+  "你喜欢的歌手，今年的新歌": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你喜歡的歌手，今年的新歌"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "New this year from artists you like"
+     }
+    }
+   }
+  },
+  "%lld 首，%@，%lld 首新的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%1$lld 首，%2$@，%3$lld 首新的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%1$lld songs, %2$@, %3$lld new"
+     }
+    }
+   }
+  }
+ }
+}

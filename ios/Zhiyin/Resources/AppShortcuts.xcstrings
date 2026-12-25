@@ -1,0 +1,23 @@
+{
+ "sourceLanguage": "zh-Hans",
+ "version": "1.0",
+ "strings": {
+  "用${applicationName}播放今天的歌单": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "用${applicationName}播放今天的歌單"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play today’s songs in ${applicationName}"
+     }
+    }
+   }
+  }
+ }
+}

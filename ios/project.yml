@@ -1,0 +1,84 @@
+name: Zhiyin
+options:
+  bundleIdPrefix: art.billpwchan
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+targets:
+  Zhiyin:
+    type: application
+    platform: iOS
+    sources:
+      - path: Zhiyin
+    info:
+      path: Zhiyin/Info.plist
+      properties:
+        CFBundleDisplayName: 知音
+        CFBundleLocalizations: [zh-Hans, zh-Hant, en]
+        CFBundleDevelopmentRegion: zh-Hans
+        UILaunchScreen:
+          UIColorName: Ground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes: [audio]
+        ITSAppUsesNonExemptEncryption: false
+        NSAppleMusicUsageDescription: 用你的 Apple Music 播放整首歌，锁屏也不停。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: art.billpwchan.zhiyin
+            CFBundleURLSchemes: [zhiyin]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: art.billpwchan.zhiyin
+        PRODUCT_NAME: Zhiyin
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Amber
+        TARGETED_DEVICE_FAMILY: "1"
+  ZhiyinTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [ZhiyinTests]
+    dependencies:
+      - target: Zhiyin
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  ZhiyinUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ZhiyinUITests]
+    dependencies:
+      - target: Zhiyin
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+schemes:
+  Zhiyin:
+    build:
+      targets:
+        Zhiyin: all
+        ZhiyinTests: [test]
+        ZhiyinUITests: [test]
+    run:
+      config: Debug
+    test:
+      targets: [ZhiyinTests, ZhiyinUITests]

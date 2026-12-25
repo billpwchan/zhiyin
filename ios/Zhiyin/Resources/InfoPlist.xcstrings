@@ -1,0 +1,52 @@
+{
+ "sourceLanguage": "zh-Hans",
+ "version": "1.0",
+ "strings": {
+  "CFBundleDisplayName": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "知音"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "知音"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Zhiyin"
+     }
+    }
+   }
+  },
+  "NSAppleMusicUsageDescription": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "用你的 Apple Music 播放整首歌，锁屏也不停。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "用你的 Apple Music 播放整首歌，鎖屏也不停。"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "To play whole songs from your Apple Music, also when the phone is locked."
+     }
+    }
+   }
+  }
+ }
+}

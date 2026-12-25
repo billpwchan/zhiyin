@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import Zhiyin
+
+private func song(_ v: String, _ t: String = "A", by: String = "X", _ more: String = "") -> Song {
+    try! JSONDecoder().decode(Song.self, from: Data(#"{"v":"\#(v)","t":"\#(t)","a":[["\#(by)",null]]\#(more.isEmpty ? "" : "," + more)}"#.utf8))
+}
+private func sound(_ x: [Int8]) -> String { #""z":"\#(Data(x.map { UInt8(bitPattern: $0) }).base64EncodedString())""# }
+
+struct ModelTests {
+    @Test func namesKeepTheirQuietSideApart() {
+        #expect(Names.split("Best Part (feat. H.E.R.)") == ("Best Part", "feat. H.E.R."))
+        #expect(Names.split("世界の秘密 - Sekai no Himitsu").0 == "世界の秘密")
+        #expect(Names.split("(You) Drive Me Crazy") == ("(You) Drive Me Crazy", ""))
+        #expect(Names.split("XOXO (feat. Tabber & Rad Museum) (Live)").1 == "feat. Tabber & Rad Museum · Live")
+    }
+
+    @Test func scriptsWidthsAndSpacesFold() {
+        #expect(fold("後來") == fold("后来"))
+        #expect(fold("Ｄｅａｎ  Fuji!") == "deanfuji")
+    }
+
+    @Test func aSongKeepsTheShapeTheServerGives() throws {
+        let s = song("abc", "愛人", by: "方大同", #""d":217,"al":["橙月","MPRE1"],"at":"2021-12-24","l":["cn_rnb"],"n":3"#)
+        #expect(s.al?.id == "MPRE1" && s.plays == 3 && s.lanes == ["cn_rnb"] && s.k == "cat")
+        #expect(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(s)).a == s.a)
+    }
+
+    @Test func noArtistTwiceInARowWhenThereAreOthers() {
+        let all = (0 ..< 40).map { song("v\($0)", "T\($0)", by: "artist \($0 % 10)") }
+        for _ in 0 ..< 20 {
+            let o = Mix.ordered(all)
+            #expect(Set(o).count == 40)
+            #expect(!zip(o.prefix(20), o.dropFirst()).contains { $0.artist == $1.artist })
+        }
+    }
+
+    @Test func aKindMixesInWhatIsNew() {
+        let own = (0 ..< 8).map { song("o\($0)", by: "a\($0)") }, new = (0 ..< 3).map { song("n\($0)", by: "b\($0)") }
+        let m = Mix.kind(own, new)
+        #expect(m.count == 11 && m[3].v.hasPrefix("n") && m[7].v.hasPrefix("n"))
+        #expect(Mix.kind([], new).count == 3)
+    }
+
+    @Test func soundsAlikeAreNear() {
+        let a = song("s1", "A", by: "X", sound([100, 0, 0])), b = song("s2", "B", by: "X", sound([90, 10, 0])), c = song("s3", "C", by: "X", sound([0, 0, 100]))
+        #expect(Mix.near(a, b) > 0.9 && Mix.near(a, c) < 0.1)
+    }
+
+    @Test func thisWeekPicksOnePerEarlierYear() {
+        let now = Day.date("2026-12-26")!
+        let m = Mix.thisWeek([song("a", "A", by: "X", #""at":"2024-12-24""#), song("b", "B", by: "Y", #""at":"2024-07-01""#),
+                              song("c", "C", by: "Z", #""at":"2022-12-30""#), song("d", "D", by: "W", #""at":"2026-12-25""#)], now)
+        #expect(m.map(\.song.v) == ["a", "c"] && m[0].year == 2024 && m[0].day == 24)
+    }
+
+    @Test func quietStaysTheSameAllDay() {
+        let now = Day.date("2026-12-26")!
+        let all = (0 ..< 60).map { song(String(format: "q%02d", $0), "T", by: "a\($0)", #""ty":"ATV","at":"2020-01-01","last":"2025-01-01""#) }
+        let one = Mix.quiet(all, now, except: ["q00"])
+        #expect(one == Mix.quiet(all.shuffled(), now, except: ["q00"]) && one.count == 14 && !one.map(\.v).contains("q00"))
+    }
+
+    @Test func sleevesAreAskedForAtTheSizeShown() {
+        #expect(Covers.address("https://x.googleusercontent.com/a=w{s}-h{s}-l90-rj", 144)?.absoluteString == "https://x.googleusercontent.com/a=w160-h160-l90-rj")
+        #expect(Covers.address("https://i.ytimg.com/vi/K/hq720.jpg", 400)?.absoluteString == "https://i.ytimg.com/vi/K/hq720.jpg")
+    }
+
+    @Test func clocks() { #expect(clock(217.4) == "3:37" && clock(-2) == "0:00") }
+
+    @Test func whatWasPlayingComesBack() {
+        let all = (0 ..< 90).map { song("v\($0)") }
+        Kept(all, 50, 61.4).write()
+        let k = Kept.read()
+        #expect(k?.songs.count == 60 && k?.at == 61 && k.map { $0.songs[$0.index].v } == "v50")
+        #expect(Kept.read(now: .now.addingTimeInterval(13 * 3600)) == nil)
+        Kept.forget()
+        #expect(Kept.read() == nil)
+    }
+}

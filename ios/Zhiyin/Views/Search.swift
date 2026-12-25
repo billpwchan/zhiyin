@@ -1,0 +1,174 @@
+import SwiftUI
+
+nonisolated struct Asked: Codable, Hashable, Identifiable, Sendable { let id: String, q: String, name: String, songs: [Song] }
+nonisolated struct AskedList: Codable, Sendable { let asks: [Asked], running: Bool, error: String? }
+
+/// Lists made from a sentence.
+@Observable
+final class Asks {
+    static let shared = Asks()
+    private(set) var all: [Asked] = []
+    private(set) var asking: String?
+    private(set) var trouble: String?
+
+    func load() async { if let r: AskedList = try? await Server.shared.get("api/asks") { all = r.asks } }
+
+    func ask(_ q: String, _ way: Way) async {
+        guard asking == nil else { return }
+        asking = q; trouble = nil
+        defer { asking = nil }
+        do {
+            let _: Nothing = try await Server.shared.post("api/ask", ["q": q])
+            for _ in 0 ..< 150 {
+                try await Task.sleep(for: .seconds(2))
+                let r: AskedList = try await Server.shared.get("api/asks")
+                all = r.asks
+                if r.running { continue }
+                if let made = all.first(where: { $0.q == q }) {
+                    if way.tab == .search, !Player.shared.isOpen { way.open(.asked(made)) } else { Player.shared.say(String(localized: "「\(made.name)」排好了")) }
+                } else { trouble = r.error ?? String(localized: "没有排出来，换个说法再试") }
+                return
+            }
+        } catch Trouble.busy(let why) { trouble = why } catch { trouble = String(localized: "没有连上，稍后再试") }
+    }
+}
+
+struct SearchView: View {
+    @State private var q = ""
+    @State private var found: Found?
+    @State private var failed = false
+    @FocusState private var typing: Bool
+    @Environment(Way.self) private var way
+    private var shelf: Shelf { .shared }
+    private var asks: Asks { .shared }
+
+    var body: some View {
+        let words = q.trimmingCharacters(in: .whitespaces), own = shelf.own(matching: words)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if words.isEmpty { idle } else { results(words, own) }
+            }.padding(.top, 74).padding(.bottom, 26)
+        }
+        .aboveBar()
+        .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately)
+        .overlay(alignment: .top) { field }
+        .bare()
+        .task { await asks.load() }
+        .task(id: words) {
+            guard !words.isEmpty else { found = nil; failed = false; return }
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
+            do { let r: Found = try await Server.shared.get("api/catalog/search", ["q": words]); found = r; failed = false } catch is CancellationError {} catch { found = nil; failed = true }
+        }
+        .onChange(of: way.again) { if way.tab == .search { typing = true } }
+    }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            GlyphView(.find, 20).foregroundStyle(Color.ink3)
+            TextField("", text: $q, prompt: Text("歌名、歌手，或者一句话").foregroundStyle(Color.ink3))
+                .font(.zy(17)).foregroundStyle(Color.ink).focused($typing).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .accessibilityLabel(Text("搜索"))
+            if !q.isEmpty { Button { q = ""; typing = true } label: { GlyphView(.no, 18).foregroundStyle(Color.ink2).frame(width: 34, height: 44) }.accessibilityLabel(Text("清空")) }
+        }
+        .padding(.leading, 14).padding(.trailing, 8).frame(height: 50).background(Color(white: 0.15), in: .rect(cornerRadius: 10))
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 14)
+        .background { LinearGradient(stops: [.init(color: .ground, location: 0.7), .init(color: .ground.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
+    }
+
+    @ViewBuilder private var idle: some View {
+        if let a = asks.asking { Making(q: a).padding(.top, 10) }
+        if !asks.all.isEmpty {
+            Text("你说过的").h2().padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+            ForEach(asks.all.prefix(4)) { a in
+                Button { way.open(.asked(a)) } label: {
+                    HStack(spacing: 12) {
+                        Mosaic(songs: a.songs)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(a.name).font(.zy(16)).foregroundStyle(Color.ink).lineLimit(1)
+                            if a.q != a.name { Text(a.q).font(.zy(13.5)).foregroundStyle(Color.ink2).lineLimit(1) }
+                        }
+                        Spacer()
+                    }.padding(.vertical, 7).padding(.horizontal, 20).contentShape(.rect)
+                }.buttonStyle(Press(scale: 0.985))
+            }
+        }
+        let top = shelf.mine.filter { $0.plays > 0 }.sorted { $0.plays > $1.plays }.prefix(12)
+        if !top.isEmpty {
+            Text("你放得最多的").h2().padding(.horizontal, 20).padding(.top, asks.all.isEmpty ? 14 : 34).padding(.bottom, 4)
+            SongList(songs: Array(top), src: "find")
+        }
+    }
+
+    @ViewBuilder private func results(_ words: String, _ own: [Song]) -> some View {
+        if !own.isEmpty {
+            Text("你的").h2().padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+            SongList(songs: Array(own.prefix(8)), all: own, src: "find")
+        }
+        if words.count > 3, own.count < 4 {
+            if asks.asking == words { Making(q: words).padding(.top, 14) } else {
+                Button { typing = false; Task { await asks.ask(words, way) } } label: {
+                    HStack(spacing: 12) {
+                        GlyphView(.talk, 22).foregroundStyle(Color.amber).frame(width: 48, height: 48).background(Color.fill, in: .rect(cornerRadius: 4))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("按这句话排一张歌单").font(.zy(16)).foregroundStyle(Color.ink)
+                            (asks.trouble.map { Text(verbatim: $0) } ?? Text("「\(words)」")).font(.zy(13.5)).foregroundStyle(Color.ink2).lineLimit(2)
+                        }
+                        Spacer()
+                    }.padding(.horizontal, 20).padding(.vertical, 7).contentShape(.rect)
+                }.buttonStyle(Press(scale: 0.985)).padding(.top, 14)
+            }
+        }
+        if let f = found {
+            let have = Set(own.map(\.v)), more = shelf.meet(f.songs).filter { !have.contains($0.v) }
+            if !f.artists.isEmpty { Shelve(title: "歌手") { ForEach(f.artists) { FaceTile(face: $0) } } }
+            if !more.isEmpty {
+                Text(verbatim: "YouTube Music").h2().padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 4)
+                SongList(songs: Array(more.prefix(14)), src: "find")
+            }
+            if own.isEmpty, more.isEmpty, f.artists.isEmpty { Text("没有找到。换个写法，或者只写歌手名试试。").font(.zy(16)).foregroundStyle(Color.ink2).padding(20) }
+        } else if failed { Text("现在连不上，只能找到你自己的歌。").font(.zy(15)).foregroundStyle(Color.ink3).padding(20) }
+    }
+}
+
+struct Mosaic: View {
+    let songs: [Song]
+    var side: CGFloat = 48
+    var body: some View {
+        let four = Array(songs.prefix(4)), half = side / 2
+        VStack(spacing: 0) {
+            ForEach(0 ..< 2, id: \.self) { r in HStack(spacing: 0) { ForEach(0 ..< 2, id: \.self) { c in
+                let i = r * 2 + c
+                if four.indices.contains(i) { Cover(four[i], half, corner: 0) } else { Color.fill.frame(width: half, height: half) }
+            } } }
+        }.clipShape(.rect(cornerRadius: 4))
+    }
+}
+
+struct Making: View {
+    let q: String
+    var body: some View {
+        HStack(spacing: 12) {
+            Beat(on: true).frame(width: 48, height: 48).background(Color.fill, in: .rect(cornerRadius: 4))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("正在排「\(q)」").font(.zy(16)).foregroundStyle(Color.ink).lineLimit(1)
+                Text("大约一分钟，可以先去听别的").font(.zy(13.5)).foregroundStyle(Color.ink2)
+            }
+        }.padding(.horizontal, 20)
+    }
+}
+
+struct AskedView: View {
+    let made: Asked
+    var body: some View {
+        let songs = Shelf.shared.meet(made.songs)
+        Page(pushed: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(made.name).h1()
+                Text(made.q).font(.zy(15)).foregroundStyle(Color.ink2).padding(.top, 6)
+                MainButton(title: "播放", glyph: .play) { Player.shared.play(songs, src: "ask") }.padding(.top, 18).padding(.bottom, 14)
+            }.padding(.horizontal, 20)
+            SongList(songs: songs, src: "ask")
+        }
+    }
+}

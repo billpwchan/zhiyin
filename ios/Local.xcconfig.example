@@ -1,0 +1,2 @@
+// The signing team stays on this machine: copy to Local.xcconfig and fill in.
+DEVELOPMENT_TEAM =
