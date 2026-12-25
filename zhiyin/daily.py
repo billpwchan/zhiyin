@@ -22,7 +22,7 @@ GAPS_D = (3, 9)       # days before its second and its third time
 MINE_REST_D = 12      # a like doesn't come back within this many mornings
 MIN_VIEWS = 20_000    # below this a video is as likely filler or somebody's upload as the artist's own release
 KEEP_DAYS = 90
-LOW = 40              # fewer never-played songs than this left: the next edition looks for new ones everywhere
+LOW = 70              # fewer never-played songs than this left (a week takes 56): the next edition looks everywhere
 HOUR = 5
 DAY = 86400
 
