@@ -145,6 +145,7 @@ def delete(uid: str) -> None:
         con.execute(f"delete from {t} where uid=?", (uid,))
     for t, col in (("sessions", "uid"), ("invites", "uid"), ("users", "id")):
         con.execute(f"delete from {t} where {col}=?", (uid,))
+    con.execute("delete from kv where k like ?", (f"unliked:{uid}:%",))
     con.commit()
     cards.drop(uid)
     shutil.rmtree(store.USERS / uid, ignore_errors=True)

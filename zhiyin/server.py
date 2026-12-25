@@ -1,6 +1,8 @@
+import base64
 import contextvars
 import datetime as dt
 import functools
+import hashlib
 import hmac
 import json
 import os
@@ -26,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import (accounts, admin, ask, audio, candidates, cards, daily, ear, edition, google, i18n, library, llm, lyrics, netease, profile,
-               quality, rotation, settings, signals, store, where, ytm)
+               quality, rotation, settings, shelf, signals, store, where, ytm)
 from .text import display_title, fold, is_version
 
 WEB = store.ROOT / "web"
@@ -102,7 +104,7 @@ async def _lifespan(_app):
 app = FastAPI(lifespan=_lifespan)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
-OPEN = ("/login", "/privacy", "/about", "/lang", "/i/", "/auth/google/", "/healthz", "/static/", "/api/worker/", "/c/",
+OPEN = ("/login", "/privacy", "/about", "/lang", "/i/", "/auth/google/", "/auth/app", "/healthz", "/static/", "/api/worker/", "/c/",
         "/api/card/")
 # A YouTube video id. It names cache files, so nothing else gets through.
 VID = r"^[A-Za-z0-9_-]{1,64}$"
@@ -540,9 +542,21 @@ def _scheduler():
                           and _can_read(u) and not _sync_waits(u["id"])
                           and not (_jobs.get((u["id"], "setup")) or {}).get("running")):
                         _start("sync", _reread_likes)
+                    if u["prefs"].get("player") and not (_jobs.get((u["id"], "shelf")) or {}).get("running"):
+                        _start("shelf", _shelf)
             except Exception:
                 traceback.print_exc()
         time.sleep(1800)
+
+
+def _shelf(log):
+    """What the players need beyond the stations: uploads' own titles, and which Apple Music song each one is."""
+    lib = [t for t in library.load() if not t["long"]]
+    if not llm.unavailable():
+        shelf.tidy(lib, log)
+    day = [t for s in shelf.today()["songs"] if (t := ytm.cached("track", s["vid"]))]
+    ed = store.read_json(store.EDITION) or {"lanes": []}
+    shelf.match_apple(day + [p for l in ed["lanes"] for p in l["picks"]] + lib, budget=300)
 
 
 LABEL_ROLLS = 5   # a listener may ask for another name for their taste this many times a day
@@ -1075,6 +1089,9 @@ def _gate(mode: str, request: Request, **ctx) -> HTMLResponse:
 def _signed_in(resp: Response, uid: str, request: Request) -> Response:
     if not accounts.prefs(uid).get("lang"):
         accounts.set_prefs(uid, lang=i18n.from_request(request))
+    if (c := request.cookies.get("zy_app")) and "location" in resp.headers:   # they came from the phone app: back to it
+        resp.headers["location"] = f"/auth/app?c={quote(c, safe='')}"
+        resp.delete_cookie("zy_app")
     tok = accounts.new_session(uid, request.headers.get("user-agent", ""))
     resp.set_cookie(accounts.COOKIE, tok, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax",
                     secure=google.public_url().startswith("https"))
@@ -1143,6 +1160,40 @@ def logout(request: Request):
     r = JSONResponse({"ok": True})
     r.delete_cookie(accounts.COOKIE)
     return r
+
+
+# The phone app signs in through the system's browser sheet, where the listener may already be signed in here. It gets
+# back a code that works once, for two minutes, and only with the secret whose hash it sent when it opened the sheet.
+@app.get("/auth/app")
+def app_door(request: Request, c: Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{43}$")]):
+    uid = accounts.session_uid(request.cookies.get(accounts.COOKIE)) if AUTH else store.OWNER
+    if not uid:
+        r = RedirectResponse("/login", 303)
+        r.set_cookie("zy_app", c, max_age=900, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
+        return r
+    code = secrets.token_urlsafe(24)
+    con = store.db()
+    con.execute("delete from kv where k like 'app:%' and json_extract(v, '$.t') < ?", (time.time() - 120,))
+    con.commit()
+    store.kv_set(f"app:{code}", {"uid": uid, "c": c, "t": time.time()})
+    return RedirectResponse(f"zhiyin://in?code={code}", 303)
+
+
+class AppCode(BaseModel):
+    code: str = Field(max_length=64)
+    v: str = Field(min_length=43, max_length=128)
+
+
+@app.post("/auth/app/token")
+def app_token(b: AppCode, request: Request):
+    st = store.kv_get(f"app:{b.code}")
+    con = store.db()
+    con.execute("delete from kv where k=?", (f"app:{b.code}",))
+    con.commit()
+    want = base64.urlsafe_b64encode(hashlib.sha256(b.v.encode()).digest()).rstrip(b"=").decode()
+    if not st or time.time() - st["t"] > 120 or not secrets.compare_digest(want, st["c"]):
+        raise HTTPException(400, "code")
+    return {"token": accounts.new_session(st["uid"], request.headers.get("user-agent", "")), "uid": st["uid"]}
 
 
 @app.get("/auth/google/start")
@@ -2310,6 +2361,63 @@ def more(vid: Annotated[str, Query(pattern=VID)], exclude: str = ""):
         if len(out) >= 25:
             break
     return _for_reader({"tracks": where.sift(out)[:15]})
+
+
+@app.get("/api/home")
+def home():
+    """Everything a player shows (shelf.py): the library, today's list, the kinds, the songs waiting to be met."""
+    if not store.is_sample() and not (accounts.prefs() or {}).get("player"):
+        accounts.set_prefs(store.uid(), player=True)   # from now on their songs are matched in the background
+    return shelf.home()
+
+
+Id = Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{4,64}$")]
+
+
+@app.get("/api/catalog/search")
+def catalog_search(q: Annotated[str, Query(min_length=1, max_length=120)]):
+    return shelf.search(q.strip())
+
+
+@app.get("/api/catalog/artist")
+def catalog_artist(id: Id):
+    if not (a := shelf.artist(id)):
+        raise HTTPException(404, "artist")
+    return a
+
+
+@app.get("/api/catalog/album")
+def catalog_album(id: Id):
+    if not (a := shelf.album(id)):
+        raise HTTPException(404, "album")
+    return a
+
+
+class Unlike(BaseModel):
+    vid: Vid
+    back: bool = False   # they changed their mind
+
+
+@app.post("/api/unlike")
+def unlike(b: Unlike):
+    """One of the likes they came with, taken back; it goes from YouTube too when writing there is on."""
+    con, uid = store.db(), store.uid()
+    if b.back:
+        rec = store.kv_get(f"unliked:{uid}:{b.vid}")
+        if rec and all(t["vid"] != rec["vid"] for t in library.load()):
+            library.save(sorted([*library.load(), rec], key=lambda t: t["rank"]))
+        con.execute("delete from kv where k=?", (f"unliked:{uid}:{b.vid}",))
+        con.execute("delete from feedback where uid=? and vid=? and action='known'", (uid, b.vid))
+        con.commit()
+        return {"ok": bool(rec), "sync": _queue_rate(rec.get("ll") or b.vid, "like") if rec else None}
+    if not (rec := shelf.unlike(b.vid)):
+        raise HTTPException(404, "song")
+    store.kv_set(f"unliked:{uid}:{b.vid}", rec)
+    con.execute("delete from feedback where uid=? and vid=?", (uid, b.vid))
+    con.execute("insert into feedback(vid, action, scope, title, artist, ts, uid) values (?, 'known', 'song', ?, ?, ?, ?)",
+                (b.vid, rec["title"], rec["artists"][0]["name"] if rec["artists"] else "", store.now(), uid))
+    con.commit()
+    return {"ok": True, "sync": _queue_rate(rec.get("ll") or b.vid, "none")}
 
 
 @app.get("/api/lyrics")
