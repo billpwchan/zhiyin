@@ -11,7 +11,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 def _keys() -> set[str]:
     """Every string the pages look up: t('…') in the scripts, data-i18n* in the markup."""
     keys = set()
-    for f in ("app.js", "gate.html"):
+    for f in ("app.js", "player.js", "gate.html"):
         src = (WEB / f).read_text()
         keys |= {m.group(2) for m in re.finditer(r"\bt\((['`])((?:\\.|(?!\1).)*)\1", src)}
     for f in ("index.html", "gate.html"):

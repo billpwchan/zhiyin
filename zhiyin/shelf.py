@@ -121,7 +121,8 @@ def home(lang: str | None = None) -> dict:
     why = {p["vid"]: p.get("reason") for l in ed["lanes"] for p in l["picks"] + l.get("reserve", [])}
     now, mine = today(), {t["vid"] for t in lib}
     fresh, _, _ = daily.pools(time.time())
-    said = {r["vid"]: r["action"] for r in con.execute("select vid, action from feedback where uid=?", (uid,))}
+    word = {r["vid"]: r for r in con.execute("select vid, action, lane, ts from feedback where uid=?", (uid,))}
+    said = {v: r["action"] for v, r in word.items()}
 
     heard, last = Counter(), {}
     for r in con.execute("select vid, ts from plays where uid=? and ev='start' and test=0", (uid,)):
@@ -135,11 +136,15 @@ def home(lang: str | None = None) -> dict:
     for s in now["songs"]:
         if s["vid"] not in mine and s["vid"] not in new and (x := daily._song(s["vid"], s["kind"], lane=s.get("lane"), fit=s.get("fit"))):
             new[s["vid"]] = x
+    for v, r in word.items():   # liked here and not in YouTube's list yet (or ever, where writing there is off)
+        if r["action"] == "like" and v not in mine and v not in new and (x := daily._song(v, "like", lane=r["lane"])):
+            new[v] = x
     vids = [t["vid"] for t in lib] + list(new)
     clean, apple = _all(con, "tidy", vids), _all(con, "apple", vids)
     songs = [_row(t, lang, clean.get(t["vid"]), apple.get(t["vid"]), k="mine", at=t.get("liked_est") or "", l=[x for x in assign.get(t["vid"], []) if x != "none"],
                   g=(tags.get(t["vid"]) or {}).get("lang"), n=heard[t["vid"]] or None, last=last.get(t["vid"])) for t in lib]
-    songs += [_row(t, lang, clean.get(v), apple.get(v), k="like" if said.get(v) == "like" else "new", l=[t["lane"]] if t.get("lane") else [],
+    songs += [_row(t, lang, clean.get(v), apple.get(v), k="like" if said.get(v) == "like" else "new",
+                   at=time.strftime("%Y-%m-%d", time.localtime(word[v]["ts"])) if said.get(v) == "like" else None, l=[t["lane"]] if t.get("lane") else [],
                    f=round(t["fit"], 2) if t.get("fit") else None, n=heard[v] or None, last=last.get(v), why=why.get(v)) for v, t in new.items()]
     try:
         tst = taste.Taste(library.load(), prof)
@@ -213,6 +218,16 @@ def album(aid: str, lang: str | None = None) -> dict | None:
         return None
     return {"id": aid, "title": i18n.for_reader({"vid": "", "title": a["title"] or "", "artists": []}, lang)["title"], "year": str(a.get("year") or ""),
             "songs": _out(a["tracks"], lang)}
+
+
+def asks(lang: str | None = None) -> list[dict]:
+    """The lists they asked for in words, newest first."""
+    lang = lang or i18n.of()
+    got = [i18n.convert_tree(a, a.get("lang", "zh-Hans"), lang) for a in store.read_json(store.ASKS) or []]
+    edition.ground([p for a in got for p in a["picks"]])
+    apple = _all(_db(), "apple", [p["vid"] for a in got for p in a["picks"]])
+    return [{"id": str(a["created"]), "q": a["q"], "name": a.get("intent") or a["q"],
+             "songs": [_row(p, lang, None, apple.get(p["vid"]), k="new", f=p.get("fit"), why=p.get("reason")) for p in a["picks"]]} for a in got]
 
 
 def unlike(vid: str) -> dict | None:

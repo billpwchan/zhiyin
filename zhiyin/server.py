@@ -2174,6 +2174,18 @@ def admin_page():
     return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
+@app.get("/player")
+def player_page():
+    """The next front page, for the owner to judge first."""
+    _back_office()
+    html = (WEB / "player.html").read_text(encoding="utf-8")
+    for f in ("player.css", "i18n.js", "player.js"):
+        html = html.replace(f"/static/{f}", f"/static/{f}?v={int((WEB / f).stat().st_mtime)}")
+    lang = i18n.of()
+    html = html.replace('<html lang="zh-Hans">', f'<html lang="{lang}" data-lang="{lang}" data-uid="{store.uid()}">')
+    return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "strict-origin-when-cross-origin"})
+
+
 @app.get("/api/admin")
 def admin_data():
     _back_office()
@@ -2379,6 +2391,12 @@ def catalog_search(q: Annotated[str, Query(min_length=1, max_length=120)]):
     return shelf.search(q.strip())
 
 
+@app.get("/api/catalog/fold")
+def catalog_fold(q: Annotated[str, Query(max_length=120)]):
+    """A search as the shelf's own keys are written, Traditional characters included."""
+    return {"q": fold(q)}
+
+
 @app.get("/api/catalog/artist")
 def catalog_artist(id: Id):
     if not (a := shelf.artist(id)):
@@ -2391,6 +2409,12 @@ def catalog_album(id: Id):
     if not (a := shelf.album(id)):
         raise HTTPException(404, "album")
     return a
+
+
+@app.get("/api/asks")
+def asks():
+    j = _jobs.get((store.uid(), "ask")) or {}
+    return {"asks": shelf.asks(), "running": bool(j.get("running")), "error": j.get("error") or None}
 
 
 class Unlike(BaseModel):

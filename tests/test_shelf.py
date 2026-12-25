@@ -87,3 +87,20 @@ def test_apple_songs_are_found_once_and_misses_are_kept(here, monkeypatch):
     n = len(asked)
     assert shelf.match_apple(songs) == 0 and len(asked) == n
     assert i18n.of()
+
+
+def test_the_next_front_page_is_the_owners_alone(here, monkeypatch):
+    c = TestClient(server.app)
+    r = c.get("/player")
+    assert r.status_code == 200 and 'data-uid="owner"' in r.text and "/static/player.js?v=" in r.text
+    assert c.get("/api/catalog/fold", params={"q": "後來 Ａ"}).json() == {"q": "后来a"}
+    monkeypatch.setattr(store, "uid", lambda: "friend")
+    monkeypatch.setattr(store, "is_sample", lambda: False)
+    assert c.get("/player").status_code == 404
+
+
+def test_lists_asked_for_in_words_come_back_as_songs(here):
+    store.write_json(store.ASKS, [{"q": "雨天开车", "lang": "zh-Hans", "intent": "雨夜开车回家", "created": 7, "lane": "k",
+                                   "picks": [{**song("n", "New One", "Someone"), "fit": .8, "reason": "慢"}]}])
+    j = TestClient(server.app).get("/api/asks").json()
+    assert j["running"] is False and j["asks"][0]["name"] == "雨夜开车回家" and j["asks"][0]["songs"][0]["why"] == "慢"
