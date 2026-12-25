@@ -645,6 +645,8 @@ EN = {
     "韩语": "Korean", "英语": "English", "国语": "Mandarin", "粤语": "Cantonese", "日语": "Japanese", "泰语": "Thai",
     "纯音乐": "Instrumental",
     "知音 · {name} · {date}": "Zhiyin · {name} · {date}",
+    "知音 · 今天": "Zhiyin · Today",
+    "每天早上五点换一批。喜欢的点个赞，不想听的从歌单里移除，第二天就会照着调整。": "New songs every morning at five. Like what you like and remove what you don't: tomorrow's follows.",
     "这不像网易云或 QQ 音乐的主页、歌单链接。在 App 里点分享，选「复制链接」再贴过来": "That doesn't look like a NetEase or QQ Music profile or playlist link. In the app, tap Share, choose Copy link, and paste it here",
     "这是一首歌的链接。要的是整份喜欢：在网易云打开「我喜欢的音乐」，点分享，复制链接贴过来": "That's a link to one song, and this needs all your likes: open “My Liked Music” in NetEase, tap Share, copy the link and paste it here",
     "这是一首歌的链接。要的是整份喜欢：在 QQ 音乐点头像进主页，右上角「···」点分享，复制链接贴过来": "That's a link to one song, and this needs all your likes: in QQ Music, tap your picture to open your profile, then “···” at the top right and Share, and copy the link",

@@ -365,16 +365,33 @@ def rate(uid: str, vid: str, rating: str) -> None:
     _call(uid, "POST", "videos/rate", 50, params={"id": vid, "rating": rating})
 
 
+def new_playlist(uid: str, title: str, description: str) -> str:
+    return _call(uid, "POST", "playlists", 50, params={"part": "snippet,status"},
+                 json={"snippet": {"title": title, "description": description},
+                       "status": {"privacyStatus": "private"}}).json()["id"]
+
+
+def add_to_playlist(uid: str, pid: str, vid: str) -> None:
+    _call(uid, "POST", "playlistItems", 50, params={"part": "snippet"},
+          json={"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": vid}}})
+
+
+def remove_from_playlist(uid: str, item: str) -> None:
+    _call(uid, "DELETE", "playlistItems", 50, params={"id": item})
+
+
+def playlist_items(uid: str, pid: str) -> list[dict]:
+    """What a playlist holds now, in order: {"id" (of the entry, which is what removing takes), "vid"}."""
+    return [{"id": it["id"], "vid": it["contentDetails"]["videoId"]}
+            for it in _pages(uid, "playlistItems", 10, part="contentDetails", playlistId=pid)]
+
+
 def create_playlist(uid: str, title: str, description: str, vids: list[str]) -> str:
-    units = 50 * (1 + len(vids))
-    if not can_write(units):
+    if not can_write(50 * (1 + len(vids))):
         raise QuotaExceeded()
-    pid = _call(uid, "POST", "playlists", 50, params={"part": "snippet,status"},
-                json={"snippet": {"title": title, "description": description},
-                      "status": {"privacyStatus": "private"}}).json()["id"]
+    pid = new_playlist(uid, title, description)
     for v in vids:
-        _call(uid, "POST", "playlistItems", 50, params={"part": "snippet"},
-              json={"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": v}}})
+        add_to_playlist(uid, pid, v)
     return pid
 
 

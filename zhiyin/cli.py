@@ -45,6 +45,8 @@ def main():
                                        "`zhiyin profile`, again every week; never recommended as new; set ZHIYIN_USER for another listener)")
     p.add_argument("link", help="the share text or link of the profile (音乐主页)")
     sub.add_parser("worker", help="on the Mac: hear the songs the server asks for, and run the owner's Claude calls if the server has no login")
+    p = sub.add_parser("daily", help="today's playlist in the listener's own YouTube Music (set ZHIYIN_USER for another listener)")
+    p.add_argument("action", nargs="?", default="show", choices=["show", "on", "off", "now"])
     p = sub.add_parser("quality", help="how the recommended songs fared on their first listen (set ZHIYIN_USER for another listener)")
     p.add_argument("--days", type=int, default=14)
     p = sub.add_parser("eval", help="offline check: hide your newest likes and see if the engine finds them")
@@ -171,6 +173,15 @@ def main():
         if a.text is not None:
             accounts.set_prefs(store.OWNER, about=a.text.strip() or None)
         print(accounts.prefs(store.OWNER).get("about") or "(not set: the editor infers it from your likes)")
+    elif a.cmd == "daily":
+        from . import accounts, daily
+        if a.action in ("on", "off"):
+            accounts.set_prefs(store.uid(), daily=a.action == "on" or None)
+        elif a.action == "now":
+            daily.write()
+        print("on" if daily.on(accounts.get()) else "off")
+        for r in daily.fared():
+            print(f"{r['date']}  {r['songs']} songs, {r['new']} new to them: {r['liked']} liked since, {r['out']} taken out")
     elif a.cmd == "archive":
         from . import accounts, library, signals
         page = library.page_of(a.link)

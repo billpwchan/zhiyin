@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import (accounts, ask, audio, candidates, cards, ear, edition, google, i18n, library, llm, lyrics, netease, profile,
+from . import (accounts, ask, audio, candidates, cards, daily, ear, edition, google, i18n, library, llm, lyrics, netease, profile,
                quality, rotation, settings, signals, store, ytm)
 from .text import display_title, fold, is_version
 
@@ -289,7 +289,9 @@ def _auto_refresh(ed: dict | None):
     if ed and ed.get("lang", "zh-Hans") == i18n.of() and {l["key"] for l in ed["lanes"]} >= {
             l["key"] for l in (store.read_json(store.PROFILE) or {}).get("lanes", []) if settings.lane_view(l)["enabled"]}:
         only = edition.played_since(ed)
-        if not only:
+        if daily.on(accounts.get()) and daily.low():
+            only = None   # the daily playlist plays from every station, where the page can't see it
+        elif not only:
             store.write_json(store.EDITION, {**ed, "checked": store.now()})
             return
     try:
@@ -374,6 +376,24 @@ def _reread_likes(log):
     if not _app_likes():
         _read_signals(log)
     return r
+
+
+def _daily(log):
+    """Yesterday's likes first, so today's playlist knows them; a read that fails doesn't cost them the playlist."""
+    if time.time() - accounts.prefs().get("synced", 0) > 3 * 3600 and not _sync_waits(store.uid()):
+        try:
+            _sync_likes(log)
+        except (google.Revoked, google.NotConnected):
+            raise
+        except Exception:   # noqa: BLE001
+            traceback.print_exc()
+    return daily.write(log)
+
+
+def _daily_due(u: dict) -> bool:
+    j = _jobs.get((u["id"], "daily"))
+    return (daily.on(u) and u["status"] == "ready" and google.writes_back(u["id"]) and u["prefs"].get("google_error") != "revoked"
+            and not (j and (j["running"] or time.time() - j.get("ended", 0) < 3000)) and daily.due())
 
 
 def _look_again(log):
@@ -498,7 +518,10 @@ def _scheduler():
                           and time.time() - _last_read(u) > LIKE_SYNC_H * 3600 and _can_read(u)
                           and u["prefs"].get("google_error") != "revoked" and not (j and j["running"])):
                         _start("setup", _look_again)
-                    if u["status"] == "ready" and time.time() - (u["last_seen"] or 0) < ACTIVE_DAYS * 86400:
+                    if _daily_due(u):
+                        _start("daily", _daily)
+                    # (a daily playlist is listened to where the page can't see it)
+                    if u["status"] == "ready" and (daily.on(u) or time.time() - (u["last_seen"] or 0) < ACTIVE_DAYS * 86400):
                         with llm.background():
                             _auto_refresh(store.read_json(store.EDITION))
                         _auto_sync()

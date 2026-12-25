@@ -202,6 +202,19 @@ $0.02 but kept only half of them and mixed Chinese into English reasons, so it i
 - Chinese titles, artists and lyrics follow the song's own script (Traditional or Simplified, Hong Kong or Taiwan
   forms).
 
+## Today's playlist
+
+A web page can't play on a locked phone or in the car. For a listener who asks for it (`zhiyin daily on`), one private
+playlist in their own YouTube Music gets new songs every morning at five: thirty, about two hours. Eight they have
+never played (the editor rated them 0.75 or higher), up to five met before without a verdict, and their own likes that have
+rested long enough. Each song sits next to one that sounds close to it, and a song that isn't theirs yet always has a
+like on both sides.
+
+A second hearing says more than a first, so a new song comes back after three days and once more after nine; after
+that it stays away unless it is liked. YouTube tells apps nothing about what was played there. What comes back the
+next morning is a like, or a song taken out of the playlist: a new one won't be recommended again, one of their own
+rests for two months. Deleting the playlist turns this off. `zhiyin daily` shows how each morning's songs fared.
+
 ## Checking it
 
 What counts is how picks fare when they play. `zhiyin quality` (and "How the picks fare" on Your Ear) takes the first

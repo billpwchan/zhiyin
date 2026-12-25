@@ -30,7 +30,7 @@ _PER_USER = {"LIBRARY": "library.json", "TAGS": "tags.json", "PROFILE": "profile
              "EDITION": "edition.json", "ASKS": "asks.json", "SETTINGS": "settings.json", "AUTH": "browser.json",
              "GLIMPSE": "glimpse.json", "IDENT": "ident.json", "SIGNALS": "youtube_signals.json",
              "HISTORY": "history.json", "IMPLICIT": "implicit.json", "ARCHIVE": "archive.json",
-             "TRANSLATIONS": "translations.json"}
+             "TRANSLATIONS": "translations.json", "DAILY": "daily.json"}
 
 
 def uid() -> str:
