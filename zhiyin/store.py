@@ -139,6 +139,7 @@ def _migrate(con: sqlite3.Connection) -> None:
     create table if not exists events(day text, name text, ref text, n integer, primary key(day, name, ref));
     create table if not exists cards(id text primary key, created real, label text, lang text, n integer, since integer,
         uid text, del text, nonce text unique, views integer not null default 0);
+    create table if not exists troubles(day text, place text, what text, n integer, last real, primary key(day, place, what));
     create table if not exists card_names(k text primary key, label text, day text, rolls integer);
     create index if not exists feedback_vid on feedback(vid);
     create index if not exists shown_vid on shown(vid);
@@ -221,6 +222,22 @@ def count(name: str, ref: str = "") -> None:
                 ref = "other"
         con.execute("insert into events values (?, ?, ?, 1) on conflict(day, name, ref) do update set n = n + 1",
                     (day, name, ref or ""))
+        con.commit()
+    except sqlite3.Error:
+        traceback.print_exc()
+
+
+def trouble(place: str, e: BaseException) -> None:
+    """Something broke: which part, what kind of error and on which line of ours, counted per day for the operator
+    (`/admin`). Never the message, which can carry a song or an address."""
+    try:
+        at = next((f"{Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__))
+                   if Path(f.filename).parent.name == "zhiyin"), "")
+        code = getattr(getattr(e, "response", None), "status_code", "")
+        what = " ".join(str(x) for x in (type(e).__name__, code, at) if x)
+        con = db()
+        con.execute("insert into troubles values (?, ?, ?, 1, ?) on conflict(day, place, what) do update set n = n + 1, "
+                    "last = excluded.last", (time.strftime("%Y-%m-%d"), place, what, time.time()))
         con.commit()
     except sqlite3.Error:
         traceback.print_exc()

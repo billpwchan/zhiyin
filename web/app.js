@@ -31,6 +31,7 @@ const I = {
   updown: '<svg viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></svg>',
   tune: '<svg viewBox="0 0 24 24"><path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/></svg>',
+  chart: '<svg viewBox="0 0 24 24"><path d="M5 19.5v-6M12 19.5V4.5M19 19.5v-10"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6"/></svg>',
   out: '<svg viewBox="0 0 24 24"><path d="M14 5H6.5v14H14M10 12h10M17 8.5 20.5 12 17 15.5"/></svg>',
   keyb: '<svg viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/></svg>',
@@ -2344,6 +2345,7 @@ function accountMenu(anchor) {
     <div class="m-acct"><span class="av">${initial(name)}</span><span><b>${esc(name)}</b><span>${esc(g.email || (me?.owner ? t('主人') : ''))}</span></span></div>
     <hr>
     <button class="m-item" role="menuitem" data-k="settings">${I.gear}${t('设置')}</button>
+    ${S.me.owner && S.me.auth ? `<a class="m-item" role="menuitem" href="/admin">${I.chart}${t('后台')}</a>` : ''}
     <button class="m-item" role="menuitem" data-k="keys">${I.keyb}${t('快捷键')}<kbd>?</kbd></button>
     ${me?.auth && g.configured ? `<a class="m-item" role="menuitem" href="/auth/google/start?mode=login">${I.swap}${t('用另一个账号登录')}</a>` : ''}
     ${me?.auth ? `<button class="m-item" role="menuitem" data-k="logout">${I.out}${t('退出登录')}</button>` : ''}`);

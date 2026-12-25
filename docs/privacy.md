@@ -84,7 +84,11 @@ The first page they open sets a cookie, `zy_r`, holding the link that brought th
 referring site's host name) for 30 days. The server keeps one table of counts per day and per link: visits, sample
 plays, joins and how they ended, sign-ins sent from an app's own browser to a real one, first records, names, finished first runs and shares (`zhiyin stats`). A new account
 carries its link in its settings for at most 30 days, so the steps of its first run can be counted. No row names a
-person.
+person. Only browsers are counted: monitors and scripts that open the page are not.
+
+The operator's own page, `/admin`, is drawn from these counts and from the play log. It names nobody: a listener is a
+number, with the days they listened, how many songs played and how they ended, and what their account cost, never an
+address or a song. The addresses of people waiting for a place are fetched only when the operator presses to write to them.
 
 Someone who makes a record from a NetEase Cloud Music or QQ Music link without signing in (`netease.py`,
 `qqmusic.py`, `cards.py`) leaves little more. The public playlist (on QQ Music, the 我喜欢 of the profile linked, or a

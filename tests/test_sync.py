@@ -344,18 +344,19 @@ def test_a_rename_already_under_way_is_not_counted(monkeypatch):
 
 def test_the_way_in_is_counted_by_where_people_came_from_never_who(monkeypatch):
     from fastapi.testclient import TestClient
+    browser = {"user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"}
     monkeypatch.setattr(server, "AUTH", True)
     monkeypatch.setattr(server, "SAMPLE_ON", [server._install_sample()])
     con = store.db()
     con.execute("delete from events")   # the data folder is shared by the whole run
     con.commit()
-    c = TestClient(server.app)
+    c = TestClient(server.app, headers=browser)
     page = c.get("/?ref=Reddit", headers={"accept-language": "en-US"}).text
     assert 'property="og:image"' in page and "/static/og-en.png" in page and "drawn as a record" in page
     assert c.cookies.get("zy_r") == "reddit"
     c.get("/", headers={"accept-language": "en-US"})   # a second look from the same browser is not a new visit
-    TestClient(server.app).get("/", headers={"referer": "https://www.threads.net/@x/post/1"})
-    TestClient(server.app).get("/", headers={"user-agent": "Twitterbot/1.0"})   # a link preview is not a visit
+    TestClient(server.app, headers=browser).get("/", headers={"referer": "https://www.threads.net/@x/post/1"})
+    TestClient(server.app, headers=browser).get("/", headers={"user-agent": "Twitterbot/1.0"})   # a link preview is not a visit
     assert c.post("/api/event", json={"name": "sample_play"}).status_code == 200
     assert c.post("/api/event", json={"name": "anything"}).status_code == 422
     rows = {(r["name"], r["ref"]): r["n"] for r in store.db().execute("select name, ref, n from events")}

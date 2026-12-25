@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import (accounts, ask, audio, candidates, cards, daily, ear, edition, google, i18n, library, llm, lyrics, netease, profile,
+from . import (accounts, admin, ask, audio, candidates, cards, daily, ear, edition, google, i18n, library, llm, lyrics, netease, profile,
                quality, rotation, settings, signals, store, ytm)
 from .text import display_title, fold, is_version
 
@@ -151,6 +151,13 @@ async def _who(request: Request, call_next):
         store._uid.reset(token)
 
 
+@app.exception_handler(Exception)
+async def _broke(request: Request, e: Exception):
+    route = request.scope.get("route")
+    await run_in_threadpool(store.trouble, getattr(route, "path", "page"), e)
+    return JSONResponse({"detail": "server"}, 500)
+
+
 @app.get("/healthz")
 def healthz():
     return Response("zhiyin-ok", media_type="text/plain")
@@ -230,6 +237,7 @@ def _start(kind: str, fn):
                 _catch_up(log)
         except Exception as e:
             traceback.print_exc()
+            store.trouble(kind, e)
             j["error"] = e.args[0] if e.args and isinstance(e.args[0], i18n.Msg) else str(e)
         finally:
             j["running"] = False
@@ -600,14 +608,14 @@ def _first_setup(log, got: dict | None = None):
         log(i18n.tr("挑第一期电台"), step=3)
         edition.build(log=log)
         accounts.set_status(uid, "ready")
-        accounts.set_prefs(uid, setup_fails=0, setup_issue=None)
+        accounts.set_prefs(uid, setup_fails=0, setup_issue=None, setup_error=None)
         _milestone("ready")
         return r
     except Exception as e:
         accounts.set_status(uid, "error")
         nochannel = isinstance(e, google.NoChannel)
         accounts.set_prefs(uid, setup_fails=accounts.prefs(uid).get("setup_fails", 0) + 1,
-                           setup_issue="nochannel" if nochannel else None)
+                           setup_issue="nochannel" if nochannel else None, setup_error=type(e).__name__)
         _milestone("no_channel" if nochannel else "setup_error")
         raise
 
@@ -766,6 +774,13 @@ def _page(name: str, lang: str, card: bool = False) -> str:
 # Where a visitor came from: ?ref= or utm_source on the link, else the site that sent them. Kept in a cookie for a
 # month so a join days later still counts for the post that brought them.
 _BOT = re.compile(r"bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|embedly|skype|headless", re.I)
+
+
+def _browser(request: Request) -> bool:
+    """A person's browser, going by what it calls itself: every one of them says Mozilla. Monitors and scripts don't
+    (our own uptime check opened the page 144 times a day and was counted as readers until 2026-12-26)."""
+    ua = request.headers.get("user-agent", "")
+    return ua.startswith("Mozilla/") and not _BOT.search(ua)
 
 
 def _ref_from(request: Request) -> str:
@@ -1037,7 +1052,7 @@ def card_page(cid: str, request: Request):
         html = html.replace("</head>", og + "</head>", 1).replace("__ID__", cid).replace("__TITLE__", escape(title))
     html = html.replace("__PAGETITLE__", escape(f"{c['label']} · {i18n.tr('知音', lang)}" if c and c["label"] else i18n.tr("知音", lang)))
     r = HTMLResponse(html, status_code=200 if c else 404, headers={"Cache-Control": HTML_CACHE})
-    if c and not _BOT.search(request.headers.get("user-agent", "")):
+    if c and _browser(request):
         cards.seen(cid)
         if not request.cookies.get("zy_r"):
             store.count("visit", "card")
@@ -1295,7 +1310,7 @@ def index(request: Request, card: bool = False):
     lang = "zh-Hans" if card and not request.headers.get("accept-language") else i18n.of()
     html = _page("index.html", lang, card)
     r = HTMLResponse(html, headers={"Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": HTML_CACHE})
-    if store.is_sample() and not request.cookies.get("zy_r") and not _BOT.search(request.headers.get("user-agent", "")):
+    if store.is_sample() and not request.cookies.get("zy_r") and _browser(request):
         ref = _ref_from(request)
         store.count("visit", ref)
         r.set_cookie("zy_r", ref, max_age=30 * 86400, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
@@ -2049,6 +2064,90 @@ def users():
         out.append({"name": u["name"], "status": u["status"], "last_seen": u["last_seen"], "created": u["created"],
                     "songs": sum(1 for t in lib.get("tracks", []) if not t["long"]), "usd7": llm.spent(u["id"])})
     return {"users": out}
+
+
+# ---------- the operator's back office (admin.py): to anybody else it isn't there ----------
+def _back_office():
+    if store.is_sample() or store.uid() != store.OWNER:
+        raise HTTPException(404)
+
+
+@app.get("/admin")
+def admin_page():
+    _back_office()
+    html = (WEB / "admin.html").read_text(encoding="utf-8")
+    for f in ("admin.css", "admin.js"):
+        html = html.replace(f"/static/{f}", f"/static/{f}?v={int((WEB / f).stat().st_mtime)}")
+    return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+
+@app.get("/api/admin")
+def admin_data():
+    _back_office()
+    jobs_ = [{"uid": uid, "kind": kind, "running": j["running"], "started": j["started"], "ended": j.get("ended"), "failed": bool(j["error"])}
+             for (uid, kind), j in list(_jobs.items())]
+    return JSONResponse(admin.everything({"of": SEATS, "left": _seats_left(), "state": _seats_state()}, jobs_),
+                        headers={"Cache-Control": "no-store"})
+
+
+class AdminAsk(BaseModel):
+    q: Annotated[str, Field(max_length=500)] = ""
+    sql: Annotated[str, Field(max_length=4000)] = ""
+
+
+@app.post("/api/admin/ask")
+def admin_ask(b: AdminAsk):
+    _back_office()
+    try:
+        return admin.run_sql(b.sql) if b.sql.strip() else admin.ask(b.q.strip())
+    except (sqlite3.Error, ValueError) as e:
+        raise HTTPException(422, f"这条查询跑不通：{e}") from None
+    except RuntimeError as e:
+        raise HTTPException(503, str(e)) from None
+
+
+class AdminDo(BaseModel):
+    what: Literal["later", "undo_later", "name", "retry", "letters", "told", "find", "delete"]
+    key: Annotated[str, Field(max_length=200)] = ""
+    text: Annotated[str, Field(max_length=200)] = ""
+    nos: Annotated[list[int], Field(max_length=100)] = []
+
+
+@app.post("/api/admin/do")
+def admin_do(b: AdminDo):
+    _back_office()
+    if b.what in ("later", "undo_later"):
+        admin.later(b.key, b.what == "later")
+    elif b.what == "name":
+        return {"refs": admin.name_source(b.key, b.text)}
+    elif b.what == "letters":
+        return {"letters": admin.letters()}
+    elif b.what == "told":
+        store.kv_set("admin:told", time.time())
+    elif b.what == "find":
+        return {"no": admin.find(b.text)}
+    elif b.what == "retry":
+        started = 0
+        for no in b.nos:
+            uid = admin.uid_of(no)
+            u = accounts.get(uid) if uid and uid != store.OWNER else None
+            if not u or u["status"] != "error" or not _can_read(u):
+                continue
+            accounts.set_prefs(uid, setup_fails=0)
+            with store.as_user(uid):
+                try:
+                    _start("setup", _setup)
+                    started += 1
+                except HTTPException:
+                    pass   # one is under way
+        return {"started": started}
+    elif b.what == "delete":
+        uid = admin.uid_of(b.nos[0]) if len(b.nos) == 1 else None
+        if not uid or uid == store.OWNER:
+            raise HTTPException(404)
+        google.disconnect(uid)
+        accounts.delete(uid)
+    return {"ok": True}
 
 
 def _worker_ok(request: Request) -> bool:
