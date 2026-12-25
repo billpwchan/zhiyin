@@ -241,6 +241,9 @@ def unlike(vid: str) -> dict | None:
 
 # ---------- the same songs on Apple Music ----------
 
+BACKING = re.compile(r"karaoke|カラオケ|オルゴール|오르골|반주|노래방|伴奏|instrumental|backing track|made famous|originally performed|in the style of", re.I)
+
+
 def find_apple(t: dict) -> dict | None:
     """The recording in Apple's catalogue, by the matcher the previews use (audio._best)."""
     names = [a["name"] if isinstance(a, dict) else a for a in t["artists"]]
@@ -249,7 +252,8 @@ def find_apple(t: dict) -> dict | None:
         for country in ("HK", "US"):
             d = audio._get("https://itunes.apple.com/search", {"term": term, "country": country, "media": "music", "entity": "song", "limit": 10}, audio._itunes) or {}
             got = [{"title": x.get("trackName"), "artist": x.get("artistName", ""), "dur": (x.get("trackTimeMillis") or 0) / 1000, "x": x}
-                   for x in d.get("results") or [] if x.get("trackId") and x.get("isStreamable") is not False]
+                   for x in d.get("results") or [] if x.get("trackId") and x.get("isStreamable") is not False
+                   and (BACKING.search(t["title"]) or not BACKING.search(f"{x.get('trackName')} {x.get('collectionName')} {x.get('artistName')}"))]
             sc, it = audio._best(want, got)
             if sc >= audio.MIN_MATCH:
                 x = it["x"]

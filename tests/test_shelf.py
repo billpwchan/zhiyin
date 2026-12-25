@@ -89,6 +89,19 @@ def test_apple_songs_are_found_once_and_misses_are_kept(here, monkeypatch):
     assert i18n.of()
 
 
+def test_a_tune_to_sing_over_is_not_the_song(monkeypatch):
+    def store_has(*rows):
+        monkeypatch.setattr(audio, "_get", lambda *a, **k: {"results": [{"trackId": i, "trackName": n, "artistName": a_, "trackTimeMillis": 200000, "collectionName": c}
+                                                                       for i, (n, a_, c) in enumerate(rows, 1)]})
+    cherry = song("c", "벚꽃 엔딩", "Busker Busker")
+    store_has(("벚꽃 엔딩", "Busker Busker", "원곡가수의 키별 엘프반주곡 제06집"), ("벚꽃 엔딩", "Busker Busker", "Busker Busker 1집"))
+    assert shelf.find_apple(cherry)["id"] == "2"
+    store_has(("벚꽃 엔딩", "Busker Busker", "원곡가수의 키별 엘프반주곡 제06집"))
+    assert shelf.find_apple(cherry) is None
+    store_has(("Hero", "Mariah Carey", "Music Box"))
+    assert shelf.find_apple(song("h", "Hero", "Mariah Carey"))["id"] == "1"
+
+
 def test_the_next_front_page_is_the_owners_alone(here, monkeypatch):
     c = TestClient(server.app)
     r = c.get("/player")
