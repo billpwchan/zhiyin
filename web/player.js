@@ -44,10 +44,13 @@ async function api(path, q, body) {
 let DB, M = new Map(), mine = [], byKey = new Map(), hidden = new Set(), likes = new Map(), kinds = new Map();
 const out = (s) => hidden.has(s.v), liked = (s) => likes.get(s.v) ?? (s.k === 'mine' || s.k === 'like');
 
-async function stock() {
-  const d = await api('home');
+const stock = async () => { const d = await api('home'); fill(d); keep.set('shelf', { uid: UID, lang: LANG, d }); };
+// what the last visit read is drawn at once; the new reading takes its place when it comes
+const last = () => { const k = keep.get('shelf'); if (k?.uid !== UID || k.lang !== LANG || !k.d?.songs?.length) return false; fill(k.d); return true; };
+function fill(d) {
   DB = d; M = new Map(); byKey = new Map(); mine = []; hidden = new Set(d.no); likes = new Map(); kinds = new Map(d.today); stock.at = Date.now();
-  for (const s of d.songs) {
+  for (const s0 of d.songs) {
+    const s = { ...s0 };      // what is kept stays as it was read
     if (s.z) { const b = atob(s.z), x = new Int8Array(b.length); let n = 0; for (let i = 0; i < b.length; i++) { x[i] = b.charCodeAt(i); n += x[i] * x[i]; } s.z = x; s.zn = Math.sqrt(n) || 1; }
     s.l ||= []; M.set(s.v, s);
     if (!liked(s)) continue;
@@ -155,7 +158,7 @@ function today(all) {
   const quiet = mine.filter((s) => s.ty === 'ATV' && days(s.at) > 500 && days(s.last) > 150 && !kinds.has(s.v) && !out(s)).map((s) => [luck() + .06 * Math.min(6, s.n || 0), s]).sort((a, b) => b[0] - a[0]).slice(0, 14).map((x) => x[1]);
   const love = new Map(); for (const s of mine) love.set(s.a[0]?.[0], (love.get(s.a[0]?.[0]) || 0) + 1);
   const since = y - (d0.getMonth() < 2);
-  const released = DB.songs.filter((s) => s.k === 'new' && !liked(s) && !out(s) && s.y >= since && love.has(s.a[0]?.[0])).sort((a, b) => love.get(b.a[0][0]) - love.get(a.a[0][0])).slice(0, 14);
+  const released = [...M.values()].filter((s) => s.k === 'new' && !liked(s) && !out(s) && s.y >= since && love.has(s.a[0]?.[0])).sort((a, b) => love.get(b.a[0][0]) - love.get(a.a[0][0])).slice(0, 14);
   return { html: head + first + (songs.length > n ? `<p class="rest"><a href="#/today">${t('全部 {n} 首', { n: songs.length })}</a></p>` : '')
     + strip(t('往年的这几天，你喜欢上的'), then, (s) => { const a = day(s.at); return `${a.getFullYear()}<small>${when({ month: 'long', day: 'numeric' }).format(a)}</small>`; })
     + strip(t('有一阵没听了'), quiet) + strip(t('你喜欢的歌手，今年的新歌'), released) };
@@ -199,7 +202,7 @@ const kindTiles = (n) => DB.lanes.map((l) => {
 function kind(key) {
   const l = DB.lanes.find((x) => x.k === key);
   if (!l) return today();
-  const own = mine.filter((s) => s.l.includes(key)), waiting = DB.songs.filter((s) => s.k === 'new' && !liked(s) && !out(s) && s.l.includes(key) && !s.n).sort((a, b) => (b.f || 0) - (a.f || 0));
+  const own = mine.filter((s) => s.l.includes(key)), waiting = [...M.values()].filter((s) => s.k === 'new' && !liked(s) && !out(s) && s.l.includes(key) && !s.n).sort((a, b) => (b.f || 0) - (a.f || 0));
   const seen = new Set(), top = waiting.filter((s) => !seen.has(s.a[0]?.[0]) && seen.add(s.a[0]?.[0])).slice(0, 14);
   page.mix = () => kindMix(own, top);
   return { html: `<h1>${esc(l.n)}</h1><p class="sub">${esc(l.w)}</p><div class="acts">${btn('data-mix', t('播放'))}</div>`
@@ -466,7 +469,7 @@ function player() {
     <div class="ctl"><button class="side l" id="no" aria-label="${t('不想听这首')}">${I.no}</button><button class="prev" data-step="-1" aria-label="${t('上一首')}">${I.prev}</button><button class="p" id="pp" aria-label="${t('播放')}">${I.play}</button><button data-step="1" aria-label="${t('下一首')}">${I.next}</button><button class="side" id="fs" aria-label="${t('放大')}">${phone.matches ? I.down : I.full}</button></div></div>
     <div class="seg"><button data-tab="ly" class="on">${t('歌词')}</button><button data-tab="q">${t('接下来')}</button></div><div class="under" id="under"></div>`;
   window.onYouTubeIframeAPIReady = () => { yt = new YT.Player('yt', { width: '100%', height: '100%', playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
-    events: { onReady() { ready = true; if (want) { const [s, on, at] = want; want = null; if (cur() === s) yt[on ? 'loadVideoById' : 'cueVideoById'](s.v, at); } },
+    events: { onReady() { ready = true; if (want) { const [s, on, at] = want; want = null; if (cur()?.v === s.v) yt[on ? 'loadVideoById' : 'cueVideoById'](s.v, at); } },
       onStateChange(e) { const S = YT.PlayerState; if (e.data === S.PLAYING) { fails = 0; begun = true; setPlaying(true); $('.yt').classList.add('up'); open(); mark(); document.title = `${name(cur())[0]} · ${cur().a[0]?.[0] || ''}`; } else if (e.data === S.PAUSED) setTimeout(() => { if (yt.getPlayerState() === S.PAUSED) { setPlaying(false); save(); } }, 300); else if (e.data === S.ENDED) step(1, 'auto'); },
       onError: (e) => broke(e.data) } }); };
   const j = document.createElement('script'); j.src = 'https://www.youtube.com/iframe_api'; j.onerror = () => toast(t('连不上 YouTube，歌放不出来')); document.head.append(j);
@@ -526,18 +529,21 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- a page left open moves to the new day by itself ---------- */
-document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState !== 'visible' || !DB || Date.now() - stock.at < 18e5) return;
-  const was = DB.date; await stock().catch(() => {});
+async function renew() {
+  const was = DB.date; try { await stock(); } catch { return; }
   for (const s of Q.list) if (!M.has(s.v)) M.set(s.v, s);
   Q.list = Q.list.map((s) => M.get(s.v)); if (heard) heard = M.get(heard.v);
-  chrome(); if (!here || DB.date !== was) go(); if (!begun) { Q.list = songsToday(); Q.i = 0; load(false); }
-});
+  chrome(); if (!here || DB.date !== was) go(); else $$('[data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === here));
+  if (!begun && (DB.date !== was || !Q.list.length)) { Q.list = songsToday(); Q.i = 0; load(false); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && DB && Date.now() - stock.at > 18e5) renew(); });
 
 (async () => {
   document.title = t('知音');
-  try { await stock(); } catch (e) { if (['login', 'account'].includes(e.message)) return; $('#main').innerHTML = `<div class="page"><p class="none">${t('没有连上知音')}</p><div class="acts"><button class="btn" onclick="location.reload()">${t('再试一次')}</button></div></div>`; return; }
+  const old = last();
+  if (!old) try { await stock(); } catch (e) { if (['login', 'account'].includes(e.message)) return; $('#main').innerHTML = `<div class="page"><p class="none">${t('没有连上知音')}</p><div class="acts"><button class="btn" onclick="location.reload()">${t('再试一次')}</button></div></div>`; return; }
   chrome(); player(); await go();
   const q = keep.get('q');
   if (q && Date.now() - q.at < 12 * 36e5 && q.list[q.i]) { Q.list = q.list.map((s) => M.get(s.v) || (M.set(s.v, s), s)); Q.i = q.i; load(false, q.t); } else { Q.list = songsToday(); Q.i = 0; if (Q.list.length) load(false); }
+  if (old) renew();
 })();
