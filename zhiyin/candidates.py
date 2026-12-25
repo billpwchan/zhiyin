@@ -4,7 +4,7 @@ import random
 import re
 from collections import Counter, defaultdict
 
-from . import qqmusic, settings, signals, store, ytm
+from . import qqmusic, settings, signals, store, where, ytm
 from .text import display_title, fold, is_version, song_key
 
 _CREDIT_SPLIT = re.compile(r"\s+(?:x|×|and|feat\.?|ft\.?)\s+|\s*[&,、/]\s*", re.I)
@@ -36,8 +36,7 @@ class Known:
                             (store.uid(),)).fetchall()
         self.heard = {r["vid"] for r in heard}
         # a song YouTube refused to play here would only fail again
-        self.heard |= {r["vid"] for r in con.execute("select distinct vid from plays where uid=? and ev='error' and test=0",
-                                                     (store.uid(),))}
+        self.heard |= where.refused()
         self.heard |= signals.history_heard()   # played twice or more on YouTube Music (an imported Takeout file)
         self.heard_songs = defaultdict(set)
         for r in heard:

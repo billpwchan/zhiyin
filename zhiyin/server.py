@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import (accounts, admin, ask, audio, candidates, cards, daily, ear, edition, google, i18n, library, llm, lyrics, netease, profile,
-               quality, rotation, settings, signals, store, ytm)
+               quality, rotation, settings, signals, store, where, ytm)
 from .text import display_title, fold, is_version
 
 WEB = store.ROOT / "web"
@@ -348,6 +348,7 @@ def _sync_likes(log):
         _read_signals(log)
     if profile.absorb_new(log=log) and audio.REMOTE:   # also likes a re-read took in while the listener was away
         audio.ensure([t for t in library.load() if not t["long"]], log=log)
+    where.facts([t["vid"] for t in library.load() if not t["long"]])   # so the page needn't wait to know
     log(i18n.tr("新增 {n} 首", n=r["added"]) if r["added"] else i18n.tr("没有新的喜欢"))
     return r
 
@@ -502,6 +503,7 @@ def _scheduler():
         try:
             gone = _forget_stale(users)
             google.sweep_videos()
+            where.sweep()
             for u in users:
                 if u["prefs"].get("ref") and time.time() - (u["created"] or 0) > KEEP_DAYS * 86400:
                     accounts.set_prefs(u["id"], ref=None)   # where someone came from is only kept for the counts
@@ -1342,7 +1344,7 @@ def state():
         lane = (assign.get(t["vid"]) or ["none"])[0]
         timeline.append([t["rank"], (t.get("liked_est") or "")[:7], lane, t["title"],
                          t["artists"][0]["name"] if t["artists"] else ""])
-    ed = store.read_json(store.EDITION)
+    ed = _here(store.read_json(store.EDITION))
     asks = store.read_json(store.ASKS) or []
     behind = {} if store.is_sample() else i18n.missing()
     if not store.is_sample() and (accounts.prefs() or {}).get("lang_to") and not (_jobs.get((store.uid(), "retell")) or {}).get("running"):
@@ -1588,6 +1590,7 @@ class Play(BaseModel):
     slot: int | None = Field(None, ge=-1, le=200)
     fam: int | None = Field(None, ge=0, le=2)
     probe: Literal["low", "graph"] | None = None
+    code: int | None = Field(None, ge=0, le=999)   # YouTube's reason, with an error
     kind: Literal["fav", "again"] | None = None   # one of their own likes, woven in between new songs (rotation.py)
     title: str | None = Field(None, max_length=300)
     artist: str | None = Field(None, max_length=200)
@@ -1596,12 +1599,51 @@ class Play(BaseModel):
 @app.post("/api/play")
 def play(p: Play):
     con = store.db()
-    con.execute("insert into plays (vid, lane, ts, ev, pos, uid, title, artist, src, dur, idle, vis, test, fit, slot, fam, probe, kind)"
-                " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    con.execute("insert into plays (vid, lane, ts, ev, pos, uid, title, artist, src, dur, idle, vis, test, fit, slot, fam, probe, kind, code)"
+                " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (p.vid, p.lane, store.now(), p.ev, p.pos, store.uid(), p.title, p.artist, p.src, p.dur, p.idle, p.vis,
-                 int(p.test), p.fit, p.slot, p.fam, p.probe, p.kind))
+                 int(p.test), p.fit, p.slot, p.fam, p.probe, p.kind, p.code))
     con.commit()
+    if p.ev == "error" and not p.test:
+        return {"ok": True, "drop": _wont_play()}
     return {"ok": True}
+
+
+def _here(ed: dict | None) -> dict | None:
+    """The edition without the songs YouTube won't play where this listener is, as far as is known now."""
+    if not ed or store.is_sample():
+        return ed
+    at = where.places(fetch=False)
+    lanes = [{**l, **{k: where.sift(l[k], fetch=False, at=at) for k in ("picks", "reserve") if l.get(k)}} for l in ed["lanes"]]
+    return {**ed, "lanes": lanes}
+
+
+THIN = 4   # a station with fewer songs left than this gets new ones
+
+
+def _wont_play() -> list[str]:
+    """A song just failed. The others waiting that will fail for the same reason, so the page can take them out
+    before the listener meets them one by one; a station left nearly empty is filled again."""
+    ed = store.read_json(store.EDITION) or {"lanes": []}
+    at = where.places()
+    drop, thin = [], set()
+    for l in ed["lanes"]:
+        songs = l["picks"] + l.get("reserve", [])
+        left = {s["vid"] for s in where.sift(songs, at=at)}
+        drop += [s["vid"] for s in songs if s["vid"] not in left]
+        if len(left) < min(THIN, len(songs)):
+            thin.add(l["key"])
+    mine = [t for t in library.load() if not t["long"]]
+    left = {t["vid"] for t in where.sift(mine, fetch=False, at=at, own=True)}
+    drop += [t["vid"] for t in mine if t["vid"] not in left]
+    p = accounts.prefs()
+    if thin and not llm.unavailable() and time.time() - p.get("refilled", 0) > 7 * 86400:
+        try:
+            _start("refresh", lambda log: edition.build(log=log, only=thin) and None)
+            accounts.set_prefs(store.uid(), refilled=time.time())
+        except HTTPException:
+            pass
+    return drop
 
 
 class HistoryReq(BaseModel):
@@ -2265,9 +2307,9 @@ def more(vid: Annotated[str, Query(pattern=VID)], exclude: str = ""):
         out.append(edition._public({**t, "familiar": fam, "knows": None if fam else known.artist_known(t["artists"]),
                                     "fit": 0, "sources": ["radio"], "via": [],
                                     "reason": i18n.tr("沿着〈{s}〉的电台继续", s=via) if via else ""}))
-        if len(out) >= 15:
+        if len(out) >= 25:
             break
-    return _for_reader({"tracks": out})
+    return _for_reader({"tracks": where.sift(out)[:15]})
 
 
 @app.get("/api/lyrics")

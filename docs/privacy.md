@@ -67,7 +67,9 @@ On the machine running Zhiyin:
 - what you did in Zhiyin: plays, skips, likes, refusals, songs you asked for. Each play records how it started (you
   chose the song, or it played on), how far it got and how long it was, how long since the page was last touched,
   whether the page was in front, and what the page showed with it (the editor's confidence, its place in the
-  station); from these, the songs you play often without having liked them (`signals.py`);
+  station); from these, the songs you play often without having liked them (`signals.py`), and which country YouTube
+  probably takes you to be in, worked out from the songs that would and wouldn't play each time it is needed and not
+  kept, so songs that aren't licensed there are left out (`where.py`);
 - if you import a YouTube Music history from Google Takeout: the file is read in the browser, and only the songs
   played at least twice reach the server, as video id, title, artist, number of plays, number of days, first and
   latest day, and a recency-weighted count of days. It is deleted from Your Ear, or with the account;

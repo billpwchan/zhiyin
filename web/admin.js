@@ -89,7 +89,7 @@ const draw = (fn) => { const id = `v${later.length}`; later.push([id, fn]); retu
 const TODO = {
   waiting: (t) => [t.n, `人在等位，现在有 ${t.left} 个空位`, t.from === t.to ? `${md(t.from)}登记的，还不知道已经能进了` : `${md(t.from)}到 ${md(t.to)}登记的，还不知道已经能进了`, [['letters', '写信告诉他们', 1], ['told', '已经告诉了']]],
   stuck: (t) => [t.nos.length, '个账号卡在第一次准备，系统已经不再重试', `${t.nos.map((n) => `${n} 号`).join('、')}，最早的在 ${md(t.from)}注册`, [['retry', '全部再试一次', 1], ['see:people', '看看是谁']]],
-  mute: (t) => [t.n, '首歌这周放不出来，比放出来的还多', `${t.nos.map((n) => (n ? `${n} 号` : '你自己')).join('、')}遇到的，多半是所在地区不让放`, [['see:people', '看看']]],
+  mute: (t) => [t.n, '首歌这周放不出来，比放出来的还多', `${t.nos.map((n) => (n ? `${n} 号` : '你自己')).join('、')}遇到的，是当地没有版权，或者 YouTube 拒绝了他们的网络`, [['see:people', '看看']]],
   daily: (t) => ['', '今天的歌单还没写进 YouTube Music', t.last ? `上一次成功是 ${md(t.last)}` : '还没有成功过', [['see:run', '看看']]],
   pool: (t) => [pct(t.spent, t.of), '的本月 Claude 预算已经用掉', `${usd(t.spent)}，上限 ${usd(t.of)}。用完之后新来的人要排队`, [['see:costs', '看看花在哪']]],
   worker: (t) => [t.wanted, '首歌在等你的 Mac 去听', t.seen ? `Mac 上的助手 ${md(t.seen)}之后就没有来过` : 'Mac 上的助手还没有来过', [['see:run', '看看']]],
@@ -100,7 +100,7 @@ function overview() {
   const todo = D.todos.map((t) => { const [n, a, b, acts] = TODO[t.kind](t); return `<li><span class="big">${n}</span><div class="w"><b>${esc(a)}</b><span>${esc(b)}</span></div><div class="acts">${acts.map(([k, l, m]) => `<button class="${m ? 'btn' : 'tb'}" data-act="${k}" data-key="${esc(t.key)}">${l}</button>`).join('')}<button class="tb" data-act="later" data-key="${esc(t.key)}">先放着</button></div></li>`; }).join('');
   const lost = (s) => {
     const l = Object.entries(s.why).map(([k, t]) => [t, count(k)]);
-    if (s.k === 'back') l.push(['首歌放不出来', sum(others(), (p) => sum(Object.entries(p.days).filter(([d]) => within(d)), ([, v]) => v[3]))]);
+    if (s.k === 'back') for (const [k, name] of [[3, '首歌当地放不了'], [4, '首歌被 YouTube 拒绝']]) l.push([name, sum(others(), (p) => sum(Object.entries(p.days).filter(([d]) => within(d)), ([, v]) => v[k] || 0))]);
     return l.filter((x) => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `<li><b>${num(n)}</b><span>${t}</span></li>`).join('');
   };
   const steps = STEPS.map((s, i) => `<div class="step"${s.k === step ? ' data-on' : ''}><button data-step="${s.k}" aria-pressed="${s.k === step}"><div class="l">${s.t}</div><div class="v">${blind && s.k === 'back' ? '–' : num(vals[i])}</div><div class="hb"><i style="width:${100 * vals[i] / Math.max(...vals, 1)}%"></i></div><div class="k">${blind && s.k === 'back' ? '分不出来源' : pv ? `上期 ${num(count(s.k, pv))}` : i ? `${pct(vals[i], vals[0])}` : '&nbsp;'}</div></button><ul>${blind && s.k === 'back' ? '' : lost(s)}</ul></div>`).join('');
@@ -164,8 +164,8 @@ function cells() {
     const p = D.people.find((q) => String(q.no) === b.dataset.cells); let s = `<line x1="0" x2="${w}" y1="12" y2="12" stroke="rgba(255,255,255,.06)"/>`;
     const j = age ? -1 : ds.indexOf(p.since); if (j >= 0) s += `<line x1="${x(j)}" x2="${x(j)}" y1="6" y2="18" stroke="rgba(255,255,255,.45)"/>`;
     for (const [d, v] of Object.entries(p.days)) {
-      const i = age ? apart(p.since, d) : ds.indexOf(d); if (i < 0 || i >= n || !(v[0] || v[3])) continue;
-      const tip = `<b>${esc(nameOf(p))}，${md(d)}</b><br>听了 ${v[0]} 首，听完 ${v[1]}${v[2] ? `，喜欢 ${v[2]}` : ''}${v[3] ? `<br><span>${v[3]} 首放不出来</span>` : ''}`;
+      const i = age ? apart(p.since, d) : ds.indexOf(d); if (i < 0 || i >= n || !(v[0] || v[3] || v[4])) continue;
+      const tip = `<b>${esc(nameOf(p))}，${md(d)}</b><br>听了 ${v[0]} 首，听完 ${v[1]}${v[2] ? `，喜欢 ${v[2]}` : ''}${v[3] ? `<br><span>${v[3]} 首当地放不了</span>` : ''}${v[4] ? `<br><span>${v[4]} 首被 YouTube 拒绝，多半是网络的事</span>` : ''}`;
       s += v[0] ? `<circle cx="${x(i)}" cy="12" r="${Math.max(2.2, R * Math.sqrt(v[0] / big))}" fill="var(--c1)" stroke="var(--bg)" stroke-width="1" data-tip="${esc(tip)}"/>` : `<circle cx="${x(i)}" cy="12" r="4" fill="none" stroke="var(--bad)" stroke-width="1.5" data-tip="${esc(tip)}"/>`;
     }
     b.innerHTML = `<svg width="${w}" height="24">${s}</svg>`;
@@ -174,14 +174,14 @@ function cells() {
 function person(p) {
   const v = Object.values(p.days), t = (i) => sum(v, (x) => x[i]), l = listenDays(p), st = p.steps;
   const facts = [['来自', DOOR[p.door]], ['喜欢的歌', p.likes ? num(p.likes) : ''], ['注册', md(p.since)], ['最近打开', md(p.last)], ['第一期电台', p.status === 'ready' || st.includes('ready') ? '拿到了' : stateOf(p)], ['听歌', l.length ? `${l.length} 天，${num(t(0))} 首` : '还没有'],
-    ['听完', t(0) ? pct(t(1), t(0)) : ''], ['点了喜欢', t(2) ? num(t(2)) : ''], ['放不出来', t(3) ? `${num(t(3))} 首` : ''], ['语言', { en: 'English', 'zh-Hans': '简体', 'zh-Hant': '繁體' }[p.lang]], ['来源', p.ref ? srcName(p.ref) : ''], ['花了 Claude', p.usd ? usd(p.usd) : ''],
+    ['听完', t(0) ? pct(t(1), t(0)) : ''], ['点了喜欢', t(2) ? num(t(2)) : ''], ['当地放不了', t(3) ? `${num(t(3))} 首` : ''], ['被 YouTube 拒绝', t(4) ? `${num(t(4))} 首` : ''], ['语言', { en: 'English', 'zh-Hans': '简体', 'zh-Hant': '繁體' }[p.lang]], ['来源', p.ref ? srcName(p.ref) : ''], ['花了 Claude', p.usd ? usd(p.usd) : ''],
     ['失败', p.fails ? `${p.fails} 次${p.why ? `，${p.why}` : ''}` : '']].filter((f) => f[1]);
   return `<aside class="panel"><h2>${esc(nameOf(p))} <small>${esc(stateOf(p))}</small></h2><dl>${facts.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
   <div class="acts">${p.no && p.status === 'error' && p.google !== 'revoked' ? `<button class="btn" data-act="retry" data-nos="${p.no}">再试一次</button>` : ''}${p.no ? `<button class="tb" data-act="delete" data-nos="${p.no}">删除这个账号</button>` : ''}<button class="tb" data-no="${p.no}">收起</button></div></aside>`;
 }
 
 /* ---------- the picks ---------- */
-const OUT = [['like', '喜欢', 'var(--like)'], ['good', '听完，没表态', 'var(--c1)'], ['partial', '中途离开', 'var(--ctx)'], ['early', '10 秒内切掉', 'var(--c2)']];
+const OUT = [['like', '喜欢', 'var(--like)'], ['good', '听完，没表态', 'var(--c1)'], ['partial', '中途离开', 'var(--ctx)'], ['early', '10 秒内切掉', 'var(--c2)'], ['unknown', '没记到结局', 'var(--ctx-2)']];
 const fate = (s) => (s.like ? 'like' : s.nope || s.out === 'early' ? 'early' : s.out);
 const FACTS = [
   ['编辑打的分', (s) => (s.probe ? '对照的歌' : s.fit == null ? null : s.fit >= .9 ? '0.9 以上' : s.fit >= .8 ? '0.8 到 0.9' : s.fit >= .7 ? '0.7 到 0.8' : s.fit > 0 ? '0.7 以下' : null), ['0.9 以上', '0.8 到 0.9', '0.7 到 0.8', '0.7 以下', '对照的歌']],
@@ -190,14 +190,14 @@ const FACTS = [
   ['在电台里的位置', (s) => (s.slot == null ? null : s.slot < 0 ? '候补' : s.slot < 3 ? '前 3 首' : '第 4 首以后'), ['前 3 首', '第 4 首以后', '候补']],
   ['电台', (s) => s.lane || null, null],
 ];
-const RATE = { like: ['喜欢', (s) => s.like], again: ['隔天又听', (s) => s.again], good: ['听完', (s) => s.out === 'good'] };
+const RATE = { like: ['喜欢', (s) => s.like], again: ['隔天又听', (s) => s.again], good: ['听完', (s) => s.out === 'good', (s) => s.out !== 'unknown'] };
 const wilson = (k, n) => { const z = 1.64, p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d; return [Math.max(0, c - m), Math.min(1, c + m)]; };
 function picks() {
-  const known = D.songs.filter((s) => within(s.d) && (who === 'all' || (who === 'me') === !s.p) && !['unknown', 'error'].includes(s.out)), f = RATE[rateBy];
+  const known = D.songs.filter((s) => within(s.d) && (who === 'all' || (who === 'me') === !s.p) && s.out !== 'error'), f = RATE[rateBy];
   const sel = only ? FACTS[only[0]] : null, set = sel ? known.filter((s) => sel[1](s) === only[1]) : known;
-  const rate = (a) => sum(a, (s) => +!!f[1](s)) / (a.length || 1), base = rate(known);
+  const seen = f[2] ? known.filter(f[2]) : known, rate = (a) => sum(a, (s) => +!!f[1](s)) / (a.length || 1), base = rate(seen);
   const groups = FACTS.map(([t, key, order], i) => {
-    const g = {}; for (const s of known) { const k = key(s); if (k) (g[k] ||= []).push(s); }
+    const g = {}; for (const s of seen) { const k = key(s); if (k) (g[k] ||= []).push(s); }
     const ks = (order || Object.keys(g).sort((a, b) => rate(g[b]) - rate(g[a]))).filter((k) => g[k]?.length); if (ks.length < 2) return '';
     const hi = Math.max(.1, base * 1.2, ...ks.map((k) => Math.min(wilson(rate(g[k]) * g[k].length, g[k].length)[1], rate(g[k]) * 2 + .1)));
     return `<section class="fact"><h2>${t}</h2>${ks.map((k) => { const n = g[k].length, r = rate(g[k]), [a, b] = wilson(r * n, n), X = (v) => `${Math.min(100, 100 * v / hi).toFixed(1)}%`; return `<button class="dot" data-only="${i}:${esc(k)}" aria-pressed="${only?.[0] === i && only[1] === k}" data-tip="${esc(`<b>${esc(k)}</b><br>${n} 首里${f[0]} ${Math.round(r * n)} 首<br><span>真实比例多半在 ${pct(a, 1)} 到 ${pct(b, 1)}</span>`)}"><span class="t">${esc(k)}</span><svg width="100%" height="16"><line x1="${X(base)}" x2="${X(base)}" y1="-6" y2="22" stroke="rgba(255,255,255,.2)"/><line x1="${X(a)}" x2="${X(b)}" y1="8" y2="8" stroke="var(--ctx)" stroke-width="2"/><circle cx="${X(r)}" cy="8" r="4.5" fill="var(--c1)"/></svg><span class="r">${pct(r, 1) } <small>${n}</small></span></button>`; }).join('')}</section>`;
@@ -214,12 +214,12 @@ function wall(el, set) {
   for (const s of set) g.get(wk ? mon(s.d) : s.d)?.push(s);
   const slim = innerWidth <= 640, cw = slim ? el.clientWidth - 44 : el.clientWidth / g.size - 10, H = 290, most = Math.max(...[...g.values()].map((a) => a.length), 1);
   let z = slim ? (cw - 24) / 9 : Math.min(48, cw); while (!slim && z > 9 && Math.ceil(most / Math.max(1, Math.floor((cw + 3) / (z + 3)))) * (z + 3) > H) z -= .5;
-  const rank = { like: 0, good: 1, partial: 2, early: 3 }, every = Math.ceil(48 / (cw + 10)), list = slim ? [...g].filter(([, a]) => a.length).reverse() : [...g];
+  const rank = { like: 0, good: 1, partial: 2, early: 3, unknown: 4 }, every = Math.ceil(48 / (cw + 10)), list = slim ? [...g].filter(([, a]) => a.length).reverse() : [...g];
   el.innerHTML = `<div class="wall">${list.map(([d, a], i) => `<div style="padding-right:10px"><div class="col">${a.sort((x, y) => rank[fate(x)] - rank[fate(y)]).map((s) => `<a class="${fate(s)}" style="width:${z}px;height:${z}px" href="https://music.youtube.com/watch?v=${esc(s.vid)}" target="_blank" rel="noopener" data-tip="${esc(`<b>${esc(s.t || s.vid)}</b><br>${esc(s.a)}<br><span>${s.nope ? '不想听' : OUT[rank[fate(s)]][1]}${s.again ? '，隔天又听' : ''}${s.lane ? `，${esc(s.lane)}` : ''}</span>`)}"><img loading="lazy" referrerpolicy="no-referrer" src="${cover(s.vid)}" alt=""></a>`).join('')}</div><time>${(g.size - 1 - i) % every ? '&nbsp;' : `${+d.slice(5, 7)}/${+d.slice(8)}`}</time></div>`).join('')}</div>`;
 }
 function fates(el, set) {
   const mon = (d) => addDay(d, -((at(d).getDay() + 6) % 7)), wk = range !== 7, g = new Map();
-  for (const d of days()) { const k = wk ? mon(d) : d; if (!g.has(k)) g.set(k, { like: 0, good: 0, partial: 0, early: 0 }); }
+  for (const d of days()) { const k = wk ? mon(d) : d; if (!g.has(k)) g.set(k, { like: 0, good: 0, partial: 0, early: 0, unknown: 0 }); }
   for (const s of set) { const r = g.get(wk ? mon(s.d) : s.d); if (r) r[fate(s)]++; }
   columns(el, [...g].map(([d, r]) => ({ d, parts: OUT.map(([k, , c]) => [c, r[k]]), tip: `<b>${md(d)}${wk ? '起一周' : ''}</b><br>${OUT.map(([k, t]) => `${t} ${r[k]}`).join('<br>')}` })));
 }
@@ -262,7 +262,7 @@ function run() {
   ${row('服务器', st(`硬盘剩 ${size(h.store.free)}`, `一共 ${size(h.store.total)}，知音的数据库 ${size(h.store.db)}`, h.store.free < 3e9) + meter(h.store.total - h.store.free, h.store.total))}
   ${row('存着的', st(`${num(h.store.vectors)} 首歌的声音`, `${num(h.store.cards)} 张分享出去的唱片，被打开过 ${num(h.store.views)} 次`))}
   ${h.jobs.length ? row('重启之后的任务', `<table><tbody>${[...h.jobs].sort((a, b) => b.started - a.started).slice(0, 12).map((j) => `<tr><td>${esc(PLACE(j.kind))}</td><td class="s">${j.no === null ? '' : j.no ? `${j.no} 号` : '你'}</td><td class="${j.failed ? 'bad' : 's'}">${j.running ? '正在做' : j.failed ? '失败' : `用了 ${Math.max(1, Math.round((j.ended || j.started) - j.started))} 秒`}</td><td class="r s">${ago(j.started)}</td></tr>`).join('')}</tbody></table>`) : ''}
-  ${row('出过的错', tr.length ? `<div class="wide"><table><tbody>${tr.map((t) => `<tr><td>${esc(PLACE(t.place))}</td><td class="s">${esc(t.what)}</td><td class="r">${t.n} 次</td><td class="r s">${md(t.day)}</td></tr>`).join('')}</tbody></table></div>` : st('最近 30 天没有'))}`;
+  ${row('出过的错', tr.length ? `<div class="wide"><table><tbody>${tr.map((t) => `<tr><td>${esc(PLACE(t.place))}</td><td class="s">${esc(t.what)}</td><td class="r">${t.n} 次</td><td class="r s">${md(t.day)}</td></tr>`).join('')}</tbody></table></div>` : st(h.since > addDay(D.today, -29) ? `从 ${md(h.since)}开始记，还没有` : '最近 30 天没有'))}`;
 }
 
 /* ---------- questions ---------- */

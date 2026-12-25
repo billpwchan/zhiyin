@@ -1,6 +1,6 @@
 import time
 
-from . import candidates, edition, i18n, library, llm, rank, settings, store, ytm
+from . import candidates, edition, i18n, library, llm, rank, settings, store, where, ytm
 
 
 PLAN_SCHEMA = {
@@ -83,6 +83,7 @@ def run(question: str, log=print) -> dict:
                                                 "knows": None if fam else known.artist_known(t["artists"])})
                 c["support"] += 0.8 / (1 + pos)
                 c["sources"] = sorted(set(c["sources"]) | {"search"})
+    cands = {c["vid"]: c for c in where.sift(list(cands.values()))}
     pre = candidates.shortlist(lane, cands, k=40)
     lane["audio_lane"] = plan["lane"] if lane_base else None
     # Previews from Deezer only: the iTunes fallback is rate-limited and a request should come back within a minute.

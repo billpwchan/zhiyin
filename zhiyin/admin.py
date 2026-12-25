@@ -13,7 +13,7 @@ import sqlite3
 import time
 from collections import defaultdict
 
-from . import accounts, daily, google, llm, quality, signals, store
+from . import accounts, daily, google, i18n, llm, quality, signals, store, where
 
 HEARD = 2   # songs heard through in a day that make it a day of listening, not a look around
 STUCK_TRIES = 3   # the scheduler gives a first run this many goes (server._scheduler)
@@ -51,20 +51,23 @@ def people(users: list[dict], nos: dict[str, int]) -> list[dict]:
     liked = defaultdict(lambda: defaultdict(int))
     for r in con.execute("select uid, ts from feedback where action='like'"):
         liked[r["uid"]][_day(r["ts"])] += 1
-    failed = defaultdict(lambda: defaultdict(int))
-    for r in con.execute("select uid, ts from plays where ev='error' and test=0"):
-        failed[r["uid"]][_day(r["ts"])] += 1
+    failed, turned = defaultdict(lambda: defaultdict(int)), defaultdict(lambda: defaultdict(int))
+    songs = {}   # per listener, the ones that will never play for them; any other failure is YouTube refusing their network
+    for r in con.execute("select uid, vid, ts from plays where ev='error' and test=0"):
+        if r["uid"] not in songs:
+            songs[r["uid"]] = where.refused(r["uid"])
+        (failed if r["vid"] in songs[r["uid"]] else turned)[r["uid"]][_day(r["ts"])] += 1
     out = []
     for u in users:
         uid, p = u["id"], u["prefs"]
-        days = defaultdict(lambda: [0, 0, 0, 0])   # started, heard through, liked, would not play
+        days = defaultdict(lambda: [0, 0, 0, 0, 0])   # started, heard through, liked, barred or gone, refused with the network
         for x in signals.listens(uid):
             if x["end"] == "error":
                 continue
             d = days[_day(x["ts"])]
             d[0] += 1
             d[1] += signals.full(x)
-        for i, src in ((2, liked[uid]), (3, failed[uid])):
+        for i, src in ((2, liked[uid]), (3, failed[uid]), (4, turned[uid])):
             for d, n in src.items():
                 days[d][i] = n
         out.append({"no": nos[uid], "name": invited.get(uid) or "", "since": _day(u["created"]), "last": _day(u["last_seen"]),
@@ -90,7 +93,7 @@ def songs(users: list[dict], nos: dict[str, int]) -> list[dict]:
             titles = {r["vid"]: (r["title"], r["artist"]) for r in
                       store.db().execute("select vid, title, artist from plays where uid=? and title is not null", (uid,))}
             with store.as_user(uid):
-                lanes = {x["key"]: x["name"] for x in (store.read_json(store.PROFILE) or {}).get("lanes", [])}
+                lanes = {x["key"]: x["name"] for x in i18n.for_reader(store.read_json(store.PROFILE) or {}, "zh-Hans").get("lanes", [])}
         for x in quality.first_listens(0, uid):
             d = _day(x["ts"])
             s = {"p": nos[uid], "d": d, "out": x["out"], "like": x["like"], "nope": x["nope"], "fit": x["fit"],
@@ -118,6 +121,8 @@ def health(seats: dict, jobs: list[dict]) -> dict:
     con = store.db()
     one = lambda q: con.execute(q).fetchone()[0]   # noqa: E731
     disk = shutil.disk_usage(store.DB)
+    if not (since := store.kv_get("admin:troubles_from")):
+        store.kv_set("admin:troubles_from", since := dt.date.today().isoformat())
     seen = max(llm._seen[0], store.kv_get("worker_seen", 0))
     with store.as_user(store.OWNER):
         dl = daily.load()
@@ -132,7 +137,7 @@ def health(seats: dict, jobs: list[dict]) -> dict:
         "store": {"db": os.path.getsize(store.DB), "free": disk.free, "total": disk.total,
                   "vectors": one("select count(*) from audio") if _has("audio") else 0,
                   "cards": one("select count(*) from cards"), "views": one("select coalesce(sum(views), 0) from cards")},
-        "troubles": [dict(r) for r in con.execute("select day, place, what, n, last from troubles order by last desc limit 60")],
+        "since": since, "troubles": [dict(r) for r in con.execute("select day, place, what, n, last from troubles order by last desc limit 60")],
     }
 
 
@@ -150,7 +155,7 @@ def todos(folk: list[dict], h: dict, waiting: dict) -> list[dict]:
         out.append({"kind": "stuck", "key": "stuck:" + ",".join(f"{p['no']}x{p['fails']}" for p in stuck),
                     "nos": [p["no"] for p in stuck], "from": min(p["since"] for p in stuck)})
     week = (dt.date.today() - dt.timedelta(days=7)).isoformat()
-    mute = [(p["no"], sum(v[3] for d, v in p["days"].items() if d >= week), sum(v[0] for d, v in p["days"].items() if d >= week)) for p in folk]
+    mute = [(p["no"], sum(v[3] + v[4] for d, v in p["days"].items() if d >= week), sum(v[0] for d, v in p["days"].items() if d >= week)) for p in folk]
     if mute := [m for m in mute if m[1] >= 10 and m[1] > m[2]]:
         out.append({"kind": "mute", "key": "mute:" + ",".join(f"{a}x{b}" for a, b, _ in mute), "nos": [m[0] for m in mute], "n": sum(m[1] for m in mute)})
     days = h["daily"]["days"]
@@ -197,7 +202,7 @@ TABLES = """create table visits(day text, step text, source text, n integer);
 -- daily counts of what happened on the site. step: visit 打开网站, yt_down 连不上 YouTube, sample_play 试听示例, card_try 贴歌单链接,
 -- card_made 画出唱片, card_private 歌单没公开, card_few 歌单太少, join_start 点了用 Google 加入, join_ok 注册, join_full 名额满,
 -- join_noscope 没给 YouTube 权限, first_disc 出了唱片, named 口味起了名字, thin 喜欢太少, ready 拿到第一期电台, setup_error 准备失败,
--- share_open 打开分享, vs_make 做好友对比. source: where the visitor came from (direct 直接打开, zh-… one Zhihu answer, qr the code on a record)
+-- share_open 打开分享, vs_make 做好友对比. source: where the visitor came from (direct 直接打开; zhihu and every zh-… are 知乎, each zh-… one answer there; qr the code on a record)
 create table people(no integer, joined text, last_seen text, door text, lang text, status text, likes integer, usd real, phone integer);
 -- one row per account; no 0 is the owner. door: youtube, 163, qq, none. status: ready, thin 喜欢太少, error 准备失败, new
 create table listens(no integer, day text, hour integer, weekday integer, seconds real, length real, ended text, heard integer,
@@ -218,7 +223,7 @@ ASK_SYSTEM = f"""You turn the site owner's question into one SQLite SELECT over 
 Answer with: sql (one SELECT, at most 200 rows, column names in the language of the question, short, no underscores), title (what the
 table shows, a plain noun phrase in the language of the question, at most 16 characters, no verdict), chart ("line" when the first column is a day,
 week or month, "bar" when it is a category or hour with one number to compare, else "none"). Weeks are named by their Monday:
-date(day, 'weekday 0', '-6 days'). If the data can't answer it, write the closest query that can and say so in note (one sentence), else note is ""."""
+date(day, 'weekday 0', '-6 days'). Days, hours and weekdays go in their own order, everything else largest first. If the data can't answer it, write the closest query that can and say so in note (one sentence), else note is ""."""
 ASK_SCHEMA = {"type": "object", "properties": {"sql": {"type": "string"}, "title": {"type": "string"},
                                                "chart": {"type": "string", "enum": ["line", "bar", "none"]}, "note": {"type": "string"}},
               "required": ["sql", "title", "chart", "note"]}
@@ -267,7 +272,8 @@ def run_sql(sql: str, rows: int = 200) -> dict:
 
 def ask(q: str) -> dict:
     """A question in the owner's words, as a query and its answer. A query that doesn't run is mended once."""
-    prompt, tried = f"Today is {dt.date.today()}.\n\n{q}", None
+    names = "; ".join(f"{k} = {v}" for k, v in store.kv_get("admin:refs", {}).items())
+    prompt, tried = f"Today is {dt.date.today()}. Sources by name: {names or 'none'}.\n\n{q}", None
     for _ in range(2):
         a = llm.call(prompt, ASK_SYSTEM, ASK_SCHEMA, model="sonnet", timeout=120)
         try:

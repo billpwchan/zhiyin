@@ -555,6 +555,7 @@ function trackChanged() {
 }
 
 function loadTrack(play) {
+  if (startSrc !== 'auto') Player.fails = 0;   // their own move: count failures afresh
   const p = cur();
   if (!p) return;
   Player.load(p, play);
@@ -576,6 +577,20 @@ function logPlay(p, ev, pos = 0, extra = {}, send = api) {
   if (!p || SAMPLE()) return;
   const r = send('/api/play', { vid: p.vid, lane: p.from || Q?.key, ev, pos: Math.round(pos), title: p.title, artist: p.artists?.[0]?.name, test: TEST, ...extra });
   r?.catch?.(() => {});
+}
+// Songs YouTube won't play where this listener is leave every queue, except the ones already behind them.
+function wontPlay(vids) {
+  if (!vids.length) return;
+  const out = new Set(vids), stay = (p) => !out.has(p.vid);
+  for (const [id, q] of [[null, Q], ...queues]) if (q && (id === null || q !== Q)) {
+    q.tracks = q.tracks.filter((p, i) => i < q.i || (q === Q && i === q.i) || stay(p));
+    q.reserve = q.reserve.filter(stay);
+    q.i = Math.min(q.i, Math.max(0, q.tracks.length - 1));
+    if (!q.tracks.length) queues.delete(id);
+  }
+  for (const st of ST) { if (st.group === 'lane') st.tracks = st.tracks.filter(stay); if (st.reserve) st.reserve = st.reserve.filter(stay); }
+  if (MINE) { MINE.songs = MINE.songs.filter(stay); MINE.by = new Map(MINE.songs.map((x) => [x.vid, x])); }
+  renderQueue();
 }
 function startListen(p) {
   const shown = p.kind ? { kind: p.kind } : p.mine || Q?.key === 'ear' ? {} : {
@@ -820,7 +835,7 @@ function tuneMenu(anchor) {
 const FADE = 2.5;   // seconds a song fades out over at a natural ending
 
 const Player = {
-  yt: null, ready: false, vid: null, want: null, cued: false, playing: false, shown: false, used: false, logged: null, timer: null, ramp: 0, ending: false,
+  yt: null, ready: false, fails: 0, vid: null, want: null, cued: false, playing: false, shown: false, used: false, logged: null, timer: null, ramp: 0, ending: false,
   rest: true,   // paused by the listener, or nothing started yet (not the moment between two songs)
   clock: { raw: -1, at: 0 },
   init() {
@@ -888,17 +903,28 @@ const Player = {
   onError(code) {
     this.steady();
     // (one of their own likes between the new songs is passed over without a word, and not woven in again)
-    if (cur()?.kind) famHeard.add(cur().vid);
-    else toast(t('〈{s}〉不允许在网页里播放，已跳过', { s: cur()?.title || '' }));
-    // gone, private, or not allowed in other sites: it never will play here, so it isn't recommended again
-    if ([100, 101, 150].includes(code)) logPlay(cur(), 'error', 0, { src: startSrc });
-    setTimeout(() => next(!this.cued, 'auto'), 400);   // a song only loaded, not started, is replaced by one only loaded
+    const p = cur(), q = Q, cued = this.cued;
+    if (p?.kind) famHeard.add(p.vid);
+    // gone, or not licensed where this listener is: it never will play here, so it isn't recommended again, and the
+    // server says which of the songs waiting would fail the same way
+    const told = p && !SAMPLE() && [100, 101, 150].includes(code)
+      ? api('/api/play', { vid: p.vid, lane: p.from || q?.key, ev: 'error', pos: 0, title: p.title, artist: p.artists?.[0]?.name, test: TEST, src: startSrc, code })
+        .then((r) => wontPlay(r.drop || [])).catch(() => {}) : null;
+    this.fails++;
+    if (this.fails > 4) {   // nothing plays: stop, rather than run through the whole station in silence
+      this.settle(true);
+      return toast(t('YouTube 现在不给你的网络放歌，换个网络再试'), [[t('再试一次'), () => { this.fails = 0; next(true, 'auto'); }]], 12000);
+    }
+    if (!p?.kind) toast(t('〈{s}〉在你那里放不了，换下一首', { s: p?.title || '' }));
+    const go = () => { if (Q === q && cur() === p) next(!cued, 'auto'); };   // a song only loaded, not started, is replaced by one only loaded
+    Promise.race([told, new Promise((r) => setTimeout(r, told ? 2500 : 400))]).then(go);
   },
   onState(s) {
     if (this.playing && s !== 1 && s !== 3) this.stopped = performance.now();
     this.playing = s === 1 || s === 3;
     // YouTube's player shows from the moment a song plays until it stops; paused, cued or between songs, the frame shows
     // the song's own cover instead of YouTube's thumbnail, title bar and play button
+    if (s === 1) this.fails = 0;
     if (s === 1) { this.shown = true; this.cued = false; this.use(); }   // a seek also starts a cued song, so any start opens the window
     else if (s !== 3) this.shown = false;
     if (s === 1) this.settle(false);

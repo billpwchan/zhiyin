@@ -105,3 +105,30 @@ def test_trouble_is_counted_without_its_message(folk):
             store.trouble("refresh", e)
     r = [dict(x) for x in store.db().execute("select * from troubles")]
     assert len(r) == 1 and r[0]["n"] == 2 and "store.py:" in r[0]["what"]
+
+
+def test_what_the_owner_can_do(folk, monkeypatch):
+    c = TestClient(server.app, headers={"x-zhiyin-uid": "owner"})
+    do = lambda **b: c.post("/api/admin/do", json=b).json()   # noqa: E731
+    no = admin.numbers(accounts.users())[folk]
+    assert do(what="find", text=" Someone@Example.com ")["no"] == no and do(what="find", text="nobody@example.com")["no"] is None
+    assert do(what="letters")["letters"] == [{"lang": "en", "to": ["waiting@example.com"]}]
+    assert do(what="name", key="zh-1", text="a post")["refs"] == {"zh-1": "a post"} and do(what="name", key="zh-1")["refs"] == {}
+    started = []
+    monkeypatch.setattr(server, "_start", lambda kind, fn: started.append((kind, store.uid())))
+    monkeypatch.setattr(server, "_can_read", lambda u: True)
+    assert do(what="retry", nos=[no])["started"] == 0   # nothing wrong with it
+    accounts.set_status(folk, "error")
+    accounts.set_prefs(folk, setup_fails=3)
+    assert do(what="retry", nos=[no, 0, 99])["started"] == 1 and started == [("setup", folk)]
+    assert not accounts.prefs(folk).get("setup_fails")
+    assert c.post("/api/admin/do", json={"what": "delete", "nos": [0]}).status_code == 404 and accounts.get("owner")
+    do(what="delete", nos=[no])
+    assert accounts.get(folk) is None
+
+
+def test_a_question_whose_query_fails_is_mended_once(folk, monkeypatch):
+    got = [{"sql": "select nope from people", "title": "x", "chart": "none", "note": ""},
+           {"sql": "select count(*) 人 from people", "title": "账号", "chart": "none", "note": ""}]
+    monkeypatch.setattr(admin.llm, "call", lambda *a, **k: got.pop(0))
+    assert admin.ask("几个人")["rows"] == [[2]] and not got

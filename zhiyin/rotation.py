@@ -7,7 +7,7 @@ first half minute rests two weeks, which says "not now", never "not my taste". T
 then."""
 import time
 
-from . import edition, library, settings, signals, store, taste, ytm
+from . import edition, library, settings, signals, store, taste, where, ytm
 
 DAY = 86400
 REST_MAX_D = 30
@@ -62,8 +62,7 @@ def songs() -> list[dict]:
     heard_scores = signals.history_scores()
     saved = {s["vid"] for s in signals.youtube().get("saved", [])}
     # (YouTube wouldn't play it in the page: it can only be skipped)
-    failed = {r["vid"] for r in store.db().execute("select distinct vid from plays where uid=? and ev='error' and test=0",
-                                                   (store.uid(),))}
+    failed = where.refused()
 
     by = {}
     for x in ls:
@@ -104,7 +103,7 @@ def songs() -> list[dict]:
                     "real": t.get("source") in ("google", "163") or bool(t.get("dated")),   # a date YouTube or NetEase gave; a snapshot's is an estimate
                     "want": round(w, 2), "due": round(due), "last": round(last_known) or None, "n30": s.get("full30", 0),
                     "again": again})
-    return out
+    return where.sift(out, fetch=False, own=True)
 
 
 def view() -> dict:

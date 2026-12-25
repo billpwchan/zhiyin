@@ -8,7 +8,7 @@ import traceback
 
 import numpy as np
 
-from . import audio, candidates, i18n, library, llm, quality, rank, settings, signals, store, taste, ytm
+from . import audio, candidates, i18n, library, llm, quality, rank, settings, signals, store, taste, where, ytm
 from .text import display_title, fold, song_key
 
 FOCUS_MIN_S = 20 * 60
@@ -162,6 +162,8 @@ def screens(stations: int, model: str) -> bool:
 def build_lane(lane, tracks, prof, known, rng, n, log, loves=()):
     seeds = candidates.lane_seeds(lane, tracks, prof, rng, loves=loves)
     g = candidates.gather(lane, seeds, known, candidates.core_artists(lane, tracks, prof))
+    there = where.sift(list(g["cands"].values()))   # not the ones YouTube won't play where they are
+    g["cands"] = {c["vid"]: c for c in there}
     for c in g["cands"].values():
         c["shown_before"] = c["vid"] in known.recent_shown
     pre = candidates.shortlist(lane, g["cands"], k=PRE_K)
@@ -209,7 +211,7 @@ def build_focus(prof, known, rng, log, n=4):
             c["support"] += 1 / (1 + pos)
     pool = sorted(found.values(), key=lambda c: -c["support"])
     picks, per_channel = [], {}
-    for c in pool:
+    for c in where.sift(pool[:50]):
         ch = fold(c["artists"][0]["name"]) if c["artists"] else ""
         if per_channel.get(ch):
             continue

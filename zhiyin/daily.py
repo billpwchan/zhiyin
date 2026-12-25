@@ -12,7 +12,7 @@ from collections import Counter
 
 import httpx
 
-from . import accounts, audio, candidates, google, i18n, library, quality, rotation, store, ytm
+from . import accounts, audio, candidates, google, i18n, library, quality, rotation, store, where, ytm
 from .text import fold, song_key
 
 N_NEW, N_AGAIN, N_MINE = 8, 5, 17
@@ -115,6 +115,8 @@ def pools(now: float) -> tuple[list[dict], list[dict], list[dict]]:
     recent = {s["vid"] for d in days if _ago(d["date"], now) < MINE_REST_D for s in d["songs"]}
     mine = [{**t, "kind": "mine", "lane": (t["lanes"] or [None])[0]} for t in rotation.songs()
             if t["due"] <= now and t["vid"] not in recent and 60 < (t["dur"] or 200) < 600]
+    at = where.places()
+    new, again, mine = (where.sift(x, at=at, own=x is mine) for x in (new, again, mine))
     return sorted(new, key=lambda s: -s["fit"]), sorted(again, key=lambda s: -s["fit"]), mine
 
 
