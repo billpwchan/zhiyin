@@ -1426,7 +1426,7 @@ def find(q: Annotated[str, Query(max_length=80)] = ""):
             continue   # YouTube won't play it in the page
         out.append({"vid": t["vid"], "title": t["title"], "artists": t["artists"][:3], "album": t.get("album"), "dur": t.get("dur"),
                     "type": t.get("type"), "thumb": (ytm.cached("track", t["vid"]) or {}).get("thumb"),
-                    "at": (t.get("liked_est") or "")[:7] or None, "real": t.get("source") in ("google", "163"),
+                    "at": (t.get("liked_est") or "")[:7] or None, "real": t.get("source") in ("google", "163") or bool(t.get("dated")),
                     "lanes": assign.get(t["vid"], []), "long": t.get("long", False)})
     return _for_reader({"songs": out[:8]})
 

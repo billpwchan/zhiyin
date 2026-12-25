@@ -101,7 +101,7 @@ def songs() -> list[dict]:
         again = bool(liked and now - liked > AGAIN_AGE_D * DAY and (not last_known or now - last_known > AGAIN_QUIET_D * DAY))
         out.append({"vid": v, "title": t["title"], "artists": t["artists"][:3], "album": t.get("album"), "dur": t.get("dur"),
                     "type": t.get("type"), "thumb": (ytm.cached("track", v) or {}).get("thumb"), "at": (t.get("liked_est") or "")[:7] or None, "lanes": assign.get(v, []),
-                    "real": t.get("source") in ("google", "163"),   # a date YouTube or NetEase gave; a snapshot's is an estimate
+                    "real": t.get("source") in ("google", "163") or bool(t.get("dated")),   # a date YouTube or NetEase gave; a snapshot's is an estimate
                     "want": round(w, 2), "due": round(due), "last": round(last_known) or None, "n30": s.get("full30", 0),
                     "again": again})
     return out
