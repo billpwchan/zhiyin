@@ -132,3 +132,8 @@ def test_a_question_whose_query_fails_is_mended_once(folk, monkeypatch):
            {"sql": "select count(*) 人 from people", "title": "账号", "chart": "none", "note": ""}]
     monkeypatch.setattr(admin.llm, "call", lambda *a, **k: got.pop(0))
     assert admin.ask("几个人")["rows"] == [[2]] and not got
+
+
+def test_an_empty_last_look_does_not_shut_the_owner_out(folk):
+    store.kv_set("admin:seen", None)
+    assert admin.everything({"of": 9, "left": 3, "state": "open"}, [])["seen"] is not False

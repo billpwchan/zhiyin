@@ -177,7 +177,7 @@ def _ts(day: str | None) -> float | None:
 
 def look() -> float | None:
     """When the owner last looked, for the mark on the charts. A page left open or opened twice is one look."""
-    last, before = store.kv_get("admin:seen", [None, None])
+    last, before = store.kv_get("admin:seen") or [None, None]
     if not last or time.time() - last > 3600:
         last, before = time.time(), last
     store.kv_set("admin:seen", [time.time(), before])
