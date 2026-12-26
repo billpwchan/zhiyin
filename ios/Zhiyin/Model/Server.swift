@@ -16,8 +16,11 @@ final class Server {
     nonisolated struct Pass: Codable, Equatable { let token: String, uid: String }
 
     init() {
-        let o = UserDefaults.standard.string(forKey: "zy.origin") ?? "https://zhiyin.billpwchan.art"
-        origin = URL(string: o)!
+        #if DEBUG
+        origin = URL(string: UserDefaults.standard.string(forKey: "zy.origin") ?? "https://zhiyin.billpwchan.art")!
+        #else
+        origin = URL(string: "https://zhiyin.billpwchan.art")!
+        #endif
         let c = URLSessionConfiguration.default
         c.httpShouldSetCookies = false
         c.httpCookieAcceptPolicy = .never
