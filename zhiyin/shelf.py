@@ -277,10 +277,11 @@ def refused(lang: str | None = None) -> dict:
 
 def unlike(vid: str) -> dict | None:
     """Takes a song out of their likes here; the server then tells YouTube. Returns the record, to put back."""
-    lib = library.load()
-    rec = next((t for t in lib if vid in (t["vid"], t.get("ll"))), None)
-    if rec:
-        library.save([t for t in lib if t is not rec])
+    with library.LOCK:
+        lib = library.load()
+        rec = next((t for t in lib if vid in (t["vid"], t.get("ll"))), None)
+        if rec:
+            library.save([t for t in lib if t is not rec])
     return rec
 
 

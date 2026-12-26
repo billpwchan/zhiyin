@@ -104,6 +104,7 @@ function stateLine() {
   if (m.setup_issue === 'nolikes') return line(t('你的 YouTube 里没有点过赞的歌。'), `<a class="lnk" href="#/start">${t('在这里挑几首')}</a>`);
   if (m.status === 'importing') return line(p ? t('正在认出你的歌，{d} / {n}。认出来的已经可以听了。', { d: p[0], n: p[1] }) : t('正在读你喜欢过的歌'), '', p ? p[0] / p[1] : 0);
   if (m.status === 'building') return line(t('正在分出你听的几种音乐。几分钟后，今天的歌单会按它们重新排一遍。'));
+  if (m.remake) return line(t('新歌单的几种音乐还在排队做，做好之前先听原来的。'));
   if (m.status === 'thin' && mine.length) return line(t('喜欢的歌满 {m} 首，知音会分出你听的几种音乐，每周再为每一种挑新歌。现在有 {n} 首。', { m: ENOUGH, n: mine.length }), `<a class="lnk" href="#/start">${t('再挑几首')}</a>`);
   return '';
 }
@@ -125,18 +126,18 @@ async function watch() {
 let link1 = '', invited = null, sure = '';
 const setRow = (h, small, act = '', more = '') => `<li><div><b>${h}</b>${small ? `<small>${small}</small>` : ''}${more}</div>${act}</li>`;
 function settings() {
-  const m = ME(), g = m.google || {}, ne = m.netease, ls = m.last_sync || {}, sy = m.sync || {}, li = [], ac = [];
+  const m = ME(), g = m.google || {}, ne = m.netease, ls = m.last_sync || {}, sy = m.sync || {}, li = [], ac = [], other = m.elsewhere ? (LANG === 'en' ? ' ' : '') + t('连上以后，别的设备要用 Google 重新登录。') : '';
   if (ne) li.push(setRow(appName(ne.app), [ne.n ? t('{n} 首喜欢', { n: ne.n }) : t('正在读'), ne.unmatched ? t('{n} 首在 YouTube Music 上找不到', { n: ne.unmatched }) : '', t('新点的喜欢会自动加进来')].filter(Boolean).join(LANG === 'en' ? ', ' : '，'), `<button class="tb" data-set="drop">${sure === 'drop' ? t('再点一次，这些歌就移走') : t('不再用这份')}</button>`));
   if (g.connected && g.error !== 'revoked') {
     li.push(setRow('YouTube Music', [esc(g.email || ''), t('新点的喜欢会自动加进来')].filter(Boolean).join(LANG === 'en' ? ', ' : '，'), `<button class="tb" data-set="unlink">${sure === 'unlink' ? t('再点一次就断开') : t('断开')}</button>`));
     li.push(setRow(t('同步喜欢'), t('在这里点的喜欢，也加到 YouTube Music') + (!m.writes_back ? (LANG === 'en' ? '. ' : '。') + t('打开时 Google 会再问你一次') : sy.pending ? (LANG === 'en' ? '. ' : '。') + t('还有 {n} 首没写过去，会自己接着写', { n: sy.pending }) : ''), `<button class="sw" role="switch" data-set="write" aria-checked="${!!m.sync_likes}" aria-label="${t('同步喜欢')}"></button>`));
-  } else if (g.configured) li.push(setRow('YouTube Music', g.error === 'revoked' ? t('连接断了') : g.room ? t('读你点过的赞') : t('知音还在 Google 的审核中，通过之后就能连'), g.error === 'revoked' || g.connected ? `<a class="tb" href="/auth/google/start">${t('重新连接')}</a>` : g.room ? `<a class="tb" href="#/youtube">${t('连接')}</a>` : ''));
+  } else if (g.configured) li.push(setRow('YouTube Music', g.error === 'revoked' ? t('连接断了') : g.room ? t('读你点过的赞') + (other && `${LANG === 'en' ? '. ' : '。'}${other}`) : t('知音还在 Google 的审核中，通过之后就能连'), g.error === 'revoked' || g.connected ? `<a class="tb" href="/auth/google/start">${t('重新连接')}</a>` : g.room ? `<a class="tb" href="#/youtube">${t('连接')}</a>` : ''));
   li.push(setRow(ne ? t('换一份网易云或 QQ 音乐的歌单') : t('网易云或 QQ 音乐的歌单'), '', '', bringHTML()));
   li.push(setRow(t('播放记录和收藏的歌单'), t('常听的、收藏过的不会再当新歌推荐'), `<a class="tb" href="/ear">${t('去添加')}</a>`));
   if (m.auth) {
     if (g.signed) ac.push(setRow(t('在别的设备上听'), t('用 {e} 登录，就是这个账号', { e: esc(g.email || 'Google') })));
     else {
-      if (g.configured) ac.push(setRow(t('用 Google 登录'), t('现在这个账号只在这个浏览器里。连上 Google，换设备、清了浏览器也回得来。'), `<a class="tb" href="/auth/google/start?mode=keep">${t('连上')}</a>`));
+      if (g.configured) ac.push(setRow(t('用 Google 登录'), t('现在这个账号只在这个浏览器里。连上 Google，换设备、清了浏览器也回得来。') + other, `<a class="tb" href="/auth/google/start?mode=keep">${t('连上')}</a>`));
       ac.push(setRow(t('在别的设备上听'), t('做一个 14 天内有效的登录链接，发给自己'), `<button class="tb" data-set="device">${t('做一个')}</button>`, link1 ? `<span class="link"><input readonly value="${esc(link1)}" aria-label="${t('链接')}"><button class="tb" data-set="copy">${t('复制')}</button></span>` : ''));
     }
     // a server that isn't open to everybody: its owner lets people in one by one

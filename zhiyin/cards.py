@@ -57,6 +57,11 @@ ROAST_LEN = {"zh-Hans": "one or two sentences, at most 40 Chinese characters",
              "en": "one or two sentences, at most 26 words"}
 
 
+def scramble(s: str) -> str:
+    """The same text always gives the same mark, which says nothing about it to anyone without this server's key."""
+    return hmac.new(_key(), f"at:{s}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
 def _key() -> bytes:
     path = store.DATA / "card.key"
     if not path.exists():

@@ -145,12 +145,44 @@ def only_here(uid: str, token: str | None) -> None:
     con.commit()
 
 
+deleted: set[str] = set()   # since this server started: a job still running for one of them must leave nothing behind
+
+
+def _spent_by(uid: str, to: str, before: str = "9999") -> None:
+    con = store.db()
+    con.execute("insert into usage(uid, day, source, calls, usd, in_tok, out_tok, cw_tok, cr_tok) "
+                "select ?, day, source, calls, usd, in_tok, out_tok, cw_tok, cr_tok from usage where uid=? and day<? "
+                "on conflict(uid, day, source) do update set calls = calls + excluded.calls, usd = usd + excluded.usd, "
+                "in_tok = in_tok + excluded.in_tok, out_tok = out_tok + excluded.out_tok, cw_tok = cw_tok + excluded.cw_tok, "
+                "cr_tok = cr_tok + excluded.cr_tok", (to, uid, before))
+    con.execute("delete from usage where uid=? and day<?", (uid, before))
+    con.commit()
+
+
+def sweep_places(days: int) -> None:
+    """Where an account was made (scrambled) is only kept while it holds one address's spending together."""
+    con = store.db()
+    for r in con.execute("select id from users where json_extract(prefs, '$.at') is not null and created < ?", (time.time() - days * 86400,)).fetchall():
+        set_prefs(r["id"], at=None)
+    day = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+    for r in con.execute("select distinct uid from usage where uid like 'gone:%' and day<?", (day,)).fetchall():
+        _spent_by(r["uid"], "gone", day)
+
+
+def sessions(uid: str) -> int:
+    return store.db().execute("select count(*) from sessions where uid=?", (uid,)).fetchone()[0]
+
+
 def delete(uid: str) -> None:
     """Everything the listener left here: likes read from their account, feedback, history, tokens, sessions, shared cards."""
     if uid == store.OWNER:
         raise ValueError("the owner's data stays")
+    deleted.add(uid)
     con = store.db()
-    for t in ("feedback", "shown", "plays", "outbox", "usage"):
+    # what was spent stays spent: it goes on counting against everybody's budget, under nobody's name
+    at = con.execute("select json_extract(prefs, '$.at') from users where id=?", (uid,)).fetchone()
+    _spent_by(uid, f"gone:{at[0]}" if at and at[0] else "gone")
+    for t in ("feedback", "shown", "plays", "outbox"):
         con.execute(f"delete from {t} where uid=?", (uid,))
     for t, col in (("sessions", "uid"), ("invites", "uid"), ("users", "id")):
         con.execute(f"delete from {t} where {col}=?", (uid,))

@@ -6,6 +6,7 @@ import re
 import secrets
 import threading
 import time
+from collections import Counter
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
@@ -21,6 +22,12 @@ BURST = 8       # what a page somebody is looking at may ask for at once, out of
 _bucket = [float(BURST), 0.0]   # what is left of it, and when that was counted
 # work nobody is looking at (stations, first runs, a morning's playlists) runs with this set, and lets a click go first
 behind: contextvars.ContextVar[bool] = contextvars.ContextVar("behind", default=False)
+# the address or listener a lookup is for: when several want one, they take turns, however many each of them wants
+whose: contextvars.ContextVar[str] = contextvars.ContextVar("whose", default="")
+_turns = threading.Condition(_lock)
+_waiting: Counter = Counter()        # (whose, behind) -> lookups waiting now
+_served: dict[tuple, float] = {}     # -> when they last had one
+_pages_in_a_row = [0]
 
 DAY = 86400
 
@@ -58,20 +65,36 @@ def client(auth: bool = False, lang: str | None = None) -> YTMusic:
 
 
 def _pace():
-    """Wait for a turn. A page takes what the bucket holds; background work draws only from a full one, so it keeps to
-    the same rate and leaves the burst to pages, but never waits longer than ten seconds for them."""
-    began = time.monotonic()
-    while True:
-        with _lock:
-            now = time.monotonic()
-            _bucket[0] = min(float(BURST), _bucket[0] + (now - _bucket[1]) * RATE)
-            _bucket[1] = now
-            need = BURST if behind.get() and now - began < 10 else 1
-            if _bucket[0] >= need:
-                _bucket[0] -= 1
-                return
-            wait = (need - _bucket[0]) / RATE
-        time.sleep(wait)
+    """Wait for a turn. A page takes what the bucket holds, and pages of several people take turns. Background work
+    draws only from a full one, so it keeps to the same rate and leaves the burst to pages; after ten seconds it takes
+    what they leave, or one in four when they leave nothing."""
+    began, me = time.monotonic(), (whose.get(), behind.get())
+    with _turns:
+        _waiting[me] += 1
+        try:
+            while True:
+                now = time.monotonic()
+                _bucket[0] = min(float(BURST), _bucket[0] + (now - _bucket[1]) * RATE)
+                _bucket[1] = now
+                need = BURST if me[1] and now - began < 10 else 1
+                pages = [w for w in _waiting if not w[1] and w != me]
+                if _bucket[0] >= need:
+                    if not pages or (_pages_in_a_row[0] >= 3 if me[1] else all(_served.get(w, 0) >= _served.get(me, 0) for w in pages)):
+                        _bucket[0] -= 1
+                        _pages_in_a_row[0] = 0 if me[1] else _pages_in_a_row[0] + 1
+                        if len(_served) > 2000:
+                            for w in sorted(_served, key=_served.get)[:1000]:
+                                del _served[w]
+                        _served[me] = now
+                        return
+                    _turns.wait(.05)   # somebody who had one longer ago goes first
+                else:
+                    _turns.wait((need - _bucket[0]) / RATE)
+        finally:
+            _waiting[me] -= 1
+            if not _waiting[me]:
+                del _waiting[me]
+            _turns.notify_all()
 
 
 def _cached(kind: str, key: str, ttl: float, fn):
@@ -311,9 +334,20 @@ def cover_url(t: dict, size: int = 120) -> str:
 IMG_BYTES = int(os.environ.get("ZHIYIN_IMG_CACHE_MB", 1500)) << 20
 
 
+_SIZED = re.compile(r"=(?:w(\d+)-h(\d+)|s(\d+))((?:-[\w-]*)?)$")
+SIZES = (60, 120, 180, 226, 300, 400, 544, 600, 800, 1080, 1200)
+
+
+def _sized(m: re.Match) -> str:
+    def up(n):
+        return next((s for s in SIZES if s >= int(n)), SIZES[-1])
+    size = f"=s{up(m[3])}" if m[3] else f"=w{up(m[1])}-h{up(m[2])}"
+    return size + "".join(f"-{f}" for f in ("p", "s", "c", "k", "no", "l90", "rj") if f in m[4].split("-"))
+
+
 def _plain(u: str) -> str:
-    """One address for one picture: YouTube's crop (sqp, rs) stays, anything else after the ? is dropped."""
-    p = urlsplit(u)
+    """One address for one picture in a few sizes: YouTube's crop (sqp, rs) stays, anything else after the ? is dropped."""
+    p = urlsplit(_SIZED.sub(_sized, u.split("#")[0]) if "googleusercontent" in u or "ggpht" in u else u)
     keep = [(k, v) for k, v in parse_qsl(p.query) if p.hostname == "i.ytimg.com" and k in ("sqp", "rs")]
     return urlunsplit(("https", p.hostname or "", p.path, urlencode(keep), ""))
 
@@ -329,6 +363,9 @@ def _cover_at(u: str):
 
 def cover_cached(u: str) -> bool:
     return _cover_at(u) is not None
+
+
+_unswept, _sweeping = [0], threading.Lock()
 
 
 def sweep_covers() -> int:
@@ -387,8 +424,15 @@ def cover_file(u: str):
     f = _cover_path(_plain(u))
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f"{f.name}.{secrets.token_hex(4)}")
-    tmp.write_bytes(_fetch_cover(_plain(u)))
+    tmp.write_bytes(data := _fetch_cover(_plain(u)))
     tmp.replace(f)
+    _unswept[0] += len(data)
+    if _unswept[0] > IMG_BYTES / 8 and _sweeping.acquire(blocking=False):   # room is made as it fills, not only when the scheduler comes round
+        try:
+            _unswept[0] = 0
+            sweep_covers()
+        finally:
+            _sweeping.release()
     return f
 
 

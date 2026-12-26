@@ -248,6 +248,10 @@ def kv_get(k: str, default=None):
     return json.loads(r["v"]) if r else default
 
 
+def kv_like(prefix: str) -> list[tuple]:
+    return [(r["k"], json.loads(r["v"])) for r in db().execute("select k, v from kv where k >= ? and k < ?", (prefix, prefix + "\uffff"))]
+
+
 def kv_set(k: str, v) -> None:
     con = db()
     con.execute("insert or replace into kv values (?, ?)", (k, json.dumps(v)))

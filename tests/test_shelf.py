@@ -210,7 +210,7 @@ def test_a_click_goes_ahead_of_work_nobody_is_looking_at(monkeypatch):
     from zhiyin import ytm
     clock = [100.0]
     monkeypatch.setattr(ytm.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(ytm.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(ytm._turns, "wait", lambda s: clock.__setitem__(0, clock[0] + s))
     monkeypatch.setattr(ytm, "_bucket", [0.0, 100.0])
 
     def spend(n, behind):

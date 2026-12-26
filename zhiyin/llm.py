@@ -112,20 +112,36 @@ def first_run_allowance(songs: int = 0) -> float:
 # listeners. Whoever comes when it is spent has a list every day meanwhile; their kinds of music are made when there is
 # room again (server._resume).
 FIRST_DAY, FIRST_MONTH = 0.2, 0.6   # of the pool
-FIRST_ADDRESS = 0.25                # of a day's, for accounts made from one address
 
 
-def first_room(uid: str, near: list[str] = ()) -> bool:
-    """Whether another first setup may begin now. `near`: the accounts made from the same address as this one."""
+def first_room(uid: str) -> bool:
+    """Whether another first setup may begin now."""
     if source(uid) != "key" or uid == store.OWNER:
         return True
 
-    def cost(days: int, uids=None) -> float:
+    def cost(days: int) -> float:
         since = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
-        rows = store.db().execute("select uid, sum(usd) usd from usage where source='key:first' and day>=? group by uid", (since,))
-        return sum(r["usd"] for r in rows if uids is None or r["uid"] in uids)
-    day = POOL_USD * FIRST_DAY
-    return cost(30) < POOL_USD * FIRST_MONTH and cost(1) < day and cost(1, {uid, *near}) < day * FIRST_ADDRESS
+        return store.db().execute("select coalesce(sum(usd), 0) from usage where source='key:first' and day>=?", (since,)).fetchone()[0]
+    return cost(30) < POOL_USD * FIRST_MONTH and cost(1) < POOL_USD * FIRST_DAY and not _crowded(uid)
+
+
+# Everything the accounts made from one address spend together: several first setups a day for a household or a
+# dormitory, and never enough to use up what everybody else has.
+ADDRESS_DAY, ADDRESS_MONTH = 0.08, 0.2   # of the pool
+
+
+def _crowded(uid: str) -> bool:
+    con = store.db()
+    at = con.execute("select json_extract(prefs, '$.at') from users where id=?", (uid,)).fetchone()
+    if not at or not at[0]:
+        return False
+
+    def cost(days: int) -> float:   # with what accounts since deleted had spent (accounts.delete)
+        since = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
+        return con.execute("select coalesce(sum(usd), 0) from usage where source in ('key', 'key:first', 'key:light') and day>=? "
+                           "and (uid=? or uid in (select id from users where json_extract(prefs, '$.at')=?))",
+                           (since, f"gone:{at[0]}", at[0])).fetchone()[0]
+    return cost(1) >= POOL_USD * ADDRESS_DAY or cost(30) >= POOL_USD * ADDRESS_MONTH
 
 
 def first_run_left(uid: str, songs: int = 0) -> float:
@@ -178,6 +194,8 @@ def unavailable(uid: str | None = None) -> str | None:
         return i18n.tr("Mac 不在线（睡着或关机了）", i18n.of(uid))
     if src == "key" and KEYS and _key() is None:
         return _no_credit(uid)
+    if src == "key" and not owner and uid != store.CARDS and _crowded(uid):
+        return i18n.tr("今天的 Claude 预算用完了", i18n.of(uid))
     if src == "key" and not owner and (why := _over(uid)) and not _light(uid):   # the owner's calls are theirs, outside the pool
         return i18n.tr(why, i18n.of(uid))
     if HOSTED and owner and spent(uid, days=1) >= OWNER_DAILY_USD:
