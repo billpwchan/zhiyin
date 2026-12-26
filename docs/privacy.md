@@ -65,8 +65,8 @@ On the machine running Zhiyin:
   once a week (the playlists you made, the ones by others you keep, and on QQ Music the albums you keep), as each
   list's name, maker and dates, and each song's title, artists, album and release date;
 - what you did in Zhiyin: plays, skips, likes, refusals, songs you asked for. Each play records how it started (you
-  chose the song, or it played on), how far it got and how long it was, how long since the page was last touched,
-  whether the page was in front, and what the page showed with it (the editor's confidence, its place in the
+  chose the song, or it played on), how far it got and how long it was, which player sounded it
+  (YouTube or Apple Music), how long since the page was last touched, whether the page was in front, and what the page showed with it (the editor's confidence, its place in the
   station); from these, the songs you play often without having liked them (`signals.py`), and which country YouTube
   probably takes you to be in, worked out from the songs that would and wouldn't play each time it is needed and not
   kept, so songs that aren't licensed there are left out (`where.py`);
