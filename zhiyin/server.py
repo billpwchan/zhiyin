@@ -1017,10 +1017,20 @@ CARD_TITLE = "让 Claude 锐评你的网易云、QQ 音乐歌单"
 CARD_TEXT = "贴一个网易云或 QQ 音乐的歌单链接，出一张你的唱片：Claude 给你的口味起个名字，再锐评一句。"
 
 
-def _og(lang: str, card: bool = False) -> str:
+def _vs_words(d: dict, lang: str) -> tuple[str, str]:
+    """What a link from a friend says before it is opened: their record's name and line, and what is being asked."""
+    name = i18n.typeset(d.get("label"), lang) or i18n.tr("我的知音唱片", lang)
+    title = (i18n.tr("「{l}」，大众度 {p}%。你比 TA 更小众吗？", lang, l=name, p=d["pop"]) if d.get("pop") is not None
+             else i18n.tr("「{l}」。你的歌单会叫什么？来比比", lang, l=name))
+    roast = i18n.tr("「{r}」", lang, r=i18n.typeset(d["roast"], lang)) if d.get("roast") else ""
+    return title, roast + i18n.tr("贴上你的网易云或 QQ 音乐歌单，和 TA 的并排比一比。", lang)
+
+
+def _og(lang: str, card: bool = False, peer: dict | None = None) -> str:
     from html import escape
     base = google.public_url()
-    title, text = (escape(i18n.tr(v, lang)) for v in ((CARD_TITLE, CARD_TEXT) if card else (OG_TITLE, OG_TEXT)))
+    title, text = (escape(v) for v in (_vs_words(peer, lang) if peer else
+                                       [i18n.tr(v, lang) for v in ((CARD_TITLE, CARD_TEXT) if card else (OG_TITLE, OG_TEXT))]))
     img = f"og-card-{lang}.png" if card else f"og-{lang}.png"
     return (f'<meta name="description" content="{text}">\n'
             f'<meta property="og:type" content="website">\n<meta property="og:site_name" content="{escape(i18n.tr("知音", lang))}">\n'
@@ -1035,14 +1045,15 @@ def _og(lang: str, card: bool = False) -> str:
 HTML_CACHE = "no-store, no-transform"
 
 
-def _page(name: str, lang: str, card: bool = False) -> str:
+def _page(name: str, lang: str, card: bool = False, peer: dict | None = None) -> str:
+    from html import escape
     html = (WEB / name).read_text(encoding="utf-8")
     for f in ("style.css", "i18n.js", "app.js", "player.css", "account.js", "player.js"):
         html = html.replace(f"/static/{f}", f"/static/{f}?v={int((WEB / f).stat().st_mtime)}")
     # pages are written in Simplified Chinese; the language decided here is the one the page starts in
     return html.replace('<html lang="zh-Hans">', f'<html lang="{lang}" data-lang="{lang}">').replace(
-        "<title>知音</title>", f"<title>{i18n.tr(CARD_TITLE, lang) + ' · ' if card else ''}{i18n.tr('知音', lang)}</title>").replace(
-        "</head>", _og(lang, card) + "</head>", 1)
+        "<title>知音</title>", f"<title>{escape(_vs_words(peer, lang)[0] if peer else i18n.tr(CARD_TITLE, lang)) + ' · ' if card else ''}{i18n.tr('知音', lang)}</title>").replace(
+        "</head>", _og(lang, card, peer) + "</head>", 1)
 
 
 # Where a visitor came from: ?ref= or utm_source on the link, else the site that sent them. Kept in a cookie for a
@@ -1203,7 +1214,7 @@ async def card_share(request: Request, token: str = ""):
     return {"url": f"{google.public_url()}/c/{out['id']}", **out}
 
 
-@functools.cache
+@functools.lru_cache(maxsize=256)
 def _qr(url: str) -> list[str]:
     return ["".join("1" if v else "0" for v in row) for row in segno.make(url, error="m", micro=False).matrix]
 
@@ -1218,14 +1229,19 @@ def card_qr():
 
 class VsReq(BaseModel):
     token: Annotated[str, Field(max_length=4000)]
+    qr: bool = False
 
 
 @app.post("/api/card/vs")
 def card_vs(b: VsReq, request: Request):
-    """A link for one friend: it shows this card's name, roast and numbers and asks for theirs, to set side by side."""
+    """A link for one friend: it shows this card's name, roast and numbers and asks for theirs, to set side by side.
+    `qr`: the same as the code drawn on the picture, so whoever scans it meets the card they are looking at."""
     vid = cards.vs_keep(b.token)
     if not vid:
         raise HTTPException(403, i18n.tr("这张唱片过期了，重新做一张再分享", i18n.from_request(request)))
+    if b.qr:
+        url = f"{google.public_url()}/card?ref=qr&vs={vid}"
+        return {"url": url, "rows": _qr(url)}
     store.count("vs_make", _ref_cookie(request))
     return {"url": f"{google.public_url()}/card?ref=vs&vs={vid}"}
 
@@ -1277,8 +1293,8 @@ def card_delete(b: CardDel, request: Request):
 
 
 @app.get("/card")
-def card_maker(request: Request):
-    return _app_page(request, "index.html", card=True)
+def card_maker(request: Request, vs: str = ""):
+    return _app_page(request, "index.html", card=True, peer=cards.vs_get(vs) if vs else None)
 
 
 @app.get("/c/{cid}.jpg")
@@ -1686,14 +1702,16 @@ def ear_page(request: Request):
     return _app_page(request, "index.html")
 
 
-def _app_page(request: Request, name: str, card: bool = False) -> HTMLResponse:
+def _app_page(request: Request, name: str, card: bool = False, peer: dict | None = None) -> HTMLResponse:
     if not store.is_sample() and not accounts.prefs(store.uid()).get("lang"):
         accounts.set_prefs(store.uid(), lang=i18n.from_request(request))   # a new listener starts in their browser's language
     # YouTube's embed player rejects requests without a Referer (error 153); keep the default
     # strict-origin-when-cross-origin policy and never send no-referrer.
     # the NetEase card is for Chinese readers: a link preview (no language sent) shows it in Chinese
     lang = "zh-Hans" if card and not request.headers.get("accept-language") else i18n.of()
-    html = _page(name, lang, card)
+    if peer and not request.headers.get("accept-language"):
+        lang = peer.get("lang") or lang      # a chat fetching the preview: the language the friend's record is in
+    html = _page(name, lang, card, peer)
     if name == "player.html":
         html = html.replace('data-lang=', f'data-uid="{"" if store.is_sample() else store.uid()}" data-lang=', 1)
     r = HTMLResponse(html, headers={"Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": HTML_CACHE})

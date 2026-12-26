@@ -668,6 +668,9 @@ EN = {
     "{n} 首喜欢，每一圈是一年。做一张你自己的。": "{n} liked songs, one ring a year. Make your own.",
     "「{r}」": "“{r}” ",
     "让 Claude 也锐评一下你的歌单。": "Let Claude roast your likes too.",
+    "「{l}」，大众度 {p}%。你比 TA 更小众吗？": "“{l}”, {p}% mainstream. Are you less mainstream?",
+    "「{l}」。你的歌单会叫什么？来比比": "“{l}”. What would yours be called? Compare",
+    "贴上你的网易云或 QQ 音乐歌单，和 TA 的并排比一比。": "Paste your NetEase or QQ Music likes and see the two side by side.",
     "让 Claude 锐评你的网易云、QQ 音乐歌单": "Let Claude roast your NetEase or QQ Music likes",
     "贴一个网易云或 QQ 音乐的歌单链接，出一张你的唱片：Claude 给你的口味起个名字，再锐评一句。":
         "Paste a NetEase or QQ Music link and get your record: Claude names your taste and roasts it in one line.",

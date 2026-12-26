@@ -374,6 +374,23 @@ def test_a_card_becomes_a_short_link_for_one_friend_and_nothing_else(monkeypatch
     monkeypatch.setattr(cards, "VS_S", -1)   # a month on
     assert c.get(f"/api/card/vs/{vid}").status_code == 404
 
+def test_the_code_on_a_picture_and_the_link_open_on_that_very_card():
+    from fastapi.testclient import TestClient
+    c = TestClient(server.app)
+    tok = cards.sign({"label": "深夜<R&B>", "roast": "三点还不睡", "pop": 86, "n": 200, "since": 2020, "lang": "zh-Hant",
+                      "exp": time.time() + 60, "nonce": "qr1"})
+    d = c.post("/api/card/vs", json={"token": tok, "qr": True}).json()
+    vid = d["url"].rsplit("vs=", 1)[1]
+    assert d["url"].endswith(f"/card?ref=qr&vs={vid}") and len(d["rows"]) >= 21
+    assert c.post("/api/card/vs", json={"token": tok}).json()["url"].endswith(f"ref=vs&vs={vid}")   # one card, one id
+    page = c.get(f"/card?ref=qr&vs={vid}", headers={"accept-language": "zh-CN"}).text
+    assert 'property="og:title" content="「深夜&lt;R&amp;B&gt;」，大众度 86%。你比 TA 更小众吗？"' in page and "深夜<R" not in page
+    assert "三点还不睡" in page
+    assert "大眾度 86%" in c.get(f"/card?vs={vid}", headers={"accept-language": ""}).text   # a chat's preview, in the card's language
+    for gone in ("zzzzzzzzzz", "x", "<script>"):
+        assert "锐评你的网易云" in c.get("/card", params={"vs": gone}, headers={"accept-language": "zh-CN"}).text
+
+
 def test_every_card_carries_a_qr_code_back_to_the_maker():
     from fastapi.testclient import TestClient
     d = TestClient(server.app).get("/api/card/qr").json()

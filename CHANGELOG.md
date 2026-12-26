@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The QR code on a record made from a pasted playlist opens that record's own comparison: whoever scans it sees whose it
+  is and is asked for theirs. A comparison can be kept as one picture of the two, and its code starts the next one.
+- A comparison link says the friend's name, score and roast in a chat's preview.
+- Under a finished record, sending it to a friend comes before saving the picture.
+
 ## 0.4.0 — 2026-12-26
 
 - One player for everybody. The front page is a list of about thirty songs made new every day, with your kinds of music,

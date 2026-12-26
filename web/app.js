@@ -2180,22 +2180,29 @@ function arcText(x, str, c, r, mid, low, spacing) {
 let QR = null;
 const qrRows = async () => (QR ??= await fetch('/api/card/qr').then((r) => (r.ok ? r.json() : null)).then((d) => d?.rows || null).catch(() => null));
 
+// A record made here carries its own code: whoever scans it meets this very card and is asked for theirs. What is kept
+// for it is only what the picture already shows (cards.py VS_KEEP), for 30 days.
+async function ownRows() {
+  if (!GUEST?.token) return null;
+  if (!(GUEST.qr && Date.now() - GUEST.qr.at < 29 * 86400e3)) {
+    const g = GUEST;
+    try {
+      const r = await api('/api/card/vs', { token: g.token, qr: true });
+      g.vs = new URL(r.url).searchParams.get('vs');
+      g.qr = { at: Date.now(), rows: r.rows };
+      if (GUEST === g) store.set('guest', GUEST);
+    } catch { return null; }   // a record from days ago: the code to the maker does
+  }
+  return GUEST.qr?.rows || null;
+}
+const backTo = (ref) => `${location.origin}/card?ref=${ref}${guest() && GUEST.vs ? `&vs=${GUEST.vs}` : ''}`;
+
 // a signed-in listener's card says what the top of their page says
 const cardLine = () => (!guest() && !EAR.roast && !S.stale_lang && S.portrait?.headline) || '';
 
-async function cardCanvas() {
-  await document.fonts.ready;
-  if (EAR.list.some((s) => !earCol.has(s.vid))) await Promise.race([earColors(), new Promise((r) => setTimeout(r, 3000))]);
-  const W = 1080, H = 1440, M = 80;
-  const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
-  const x = cv.getContext('2d');
-  const fam = getComputedStyle(document.body).fontFamily;
-  const font = (wt, px) => { x.font = `${wt} ${px}px ${fam}`; };
-  const INK = 'rgba(255,255,255,.92)', INK2 = 'rgba(255,255,255,.62)', INK3 = 'rgba(255,255,255,.42)';
-  x.fillStyle = '#0b0b0c';
-  x.fillRect(0, 0, W, H);
-
-  // the mark, and where to find it
+// the mark, and where to find it, at the top of every picture
+const INK = 'rgba(255,255,255,.92)', INK2 = 'rgba(255,255,255,.62)', INK3 = 'rgba(255,255,255,.42)';
+function drawMark(x, font, W, M) {
   const ls = 34 / 52;
   x.save();
   x.translate(M - 8 * ls, M - 26 * ls);
@@ -2216,6 +2223,36 @@ async function cardCanvas() {
   x.textAlign = 'right';
   x.fillText(location.host, W - M, M + 17);
   x.textAlign = 'left';
+}
+// the code at the foot, with what it is for over it
+const QR_MOD = 6, qrSide = (rows) => (rows ? (rows.length + 8) * QR_MOD : 0);
+function drawQr(x, font, rows, said, right, footY) {
+  // a pale tile, dark modules: scanners read a QR code that way round; whole modules keep its edges crisp
+  const MOD = QR_MOD, tile = qrSide(rows), tx = right - tile, ty = footY + 12 - tile;
+  x.fillStyle = '#e9e7e3';
+  x.beginPath();
+  if (x.roundRect) x.roundRect(tx, ty, tile, tile, 14); else x.rect(tx, ty, tile, tile);
+  x.fill();
+  x.fillStyle = '#0b0b0c';
+  rows.forEach((r, i) => { for (let j = 0; j < r.length; j++) if (r[j] === '1') x.fillRect(tx + (j + 4) * MOD, ty + (i + 4) * MOD, MOD, MOD); });
+  font(400, 22);
+  x.fillStyle = INK3;
+  x.textAlign = 'right';
+  x.fillText(said, right, ty - 18);
+  x.textAlign = 'left';
+}
+
+async function cardCanvas() {
+  await document.fonts.ready;
+  if (EAR.list.some((s) => !earCol.has(s.vid))) await Promise.race([earColors(), new Promise((r) => setTimeout(r, 3000))]);
+  const W = 1080, H = 1440, M = 80;
+  const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const x = cv.getContext('2d');
+  const fam = getComputedStyle(document.body).fontFamily;
+  const font = (wt, px) => { x.font = `${wt} ${px}px ${fam}`; };
+  x.fillStyle = '#0b0b0c';
+  x.fillRect(0, 0, W, H);
+  drawMark(x, font, W, M);
 
   // the name of the taste, as big as two lines allow
   const name = EAR.label || t('你的喜欢');
@@ -2260,8 +2297,8 @@ async function cardCanvas() {
   const lead = pop !== null ? `${pop}%` : EAR.center || (EAR.year ? liked : first);
   const said = pop !== null ? t('歌单大众度，热歌榜是 100%') : EAR.center ? t('你喜欢的歌，有一半是这一年或更早的') : EAR.year ? t('首，都是 {y} 年喜欢上的', { y: EAR.year }) : t('这一年点了第一首喜欢');
   const footY = H - M;
-  const rows = await qrRows();
-  const MOD = 5, tile = rows ? (rows.length + 8) * MOD : 0, room = W - 2 * M - (tile ? tile + 36 : 0);
+  const own = guest() && EAR === guestEar ? await ownRows() : null, rows = own || await qrRows();
+  const tile = qrSide(rows), room = W - 2 * M - (tile ? tile + 36 : 0);
   font(600, 112);
   x.fillStyle = INK;
   x.fillText(String(lead), M - 4, footY);
@@ -2269,23 +2306,9 @@ async function cardCanvas() {
   font(400, 34);
   x.fillStyle = INK2;
   // two short lines beside the number read as its caption; one long one reads as a footnote
-  const sl = headLines(x, said, Math.min(room - nw - 44, x.measureText(said).width * 0.62)) || headLines(x, said, room - nw - 44) || [said];
+  const sl = headLines(x, said, Math.min(room - nw - 44, x.measureText(said).width * 0.62)) || headLines(x, said, room - nw - 44) || wrapLines(x, said, room - nw - 44);
   sl.forEach((l, i) => x.fillText(l, M + nw + 44, footY - 4 - (sl.length - 1 - i) * 46, room - nw - 44));
-  if (rows) {
-    // a pale tile, dark modules: scanners read a QR code that way round; whole modules keep its edges crisp
-    const tx = W - M - tile, ty = footY + 12 - tile;
-    x.fillStyle = '#e9e7e3';
-    x.beginPath();
-    if (x.roundRect) x.roundRect(tx, ty, tile, tile, 14); else x.rect(tx, ty, tile, tile);
-    x.fill();
-    x.fillStyle = '#0b0b0c';
-    rows.forEach((r, i) => { for (let j = 0; j < r.length; j++) if (r[j] === '1') x.fillRect(tx + (j + 4) * MOD, ty + (i + 4) * MOD, MOD, MOD); });
-    font(400, 22);
-    x.fillStyle = INK3;
-    x.textAlign = 'right';
-    x.fillText(t('扫码，锐评你的歌单'), W - M, ty - 18);
-    x.textAlign = 'left';
-  }
+  if (rows) drawQr(x, font, rows, t(!own ? '扫码，锐评你的歌单' : pop !== null ? '扫码，比比谁更小众' : '扫码，和我比一比'), W - M, footY);
 
   // the record, centred in what is left
   const top = y + 40, bottom = footY - 112 - 44, D = Math.min(W - 2 * M + 40, bottom - top);
@@ -2365,6 +2388,95 @@ async function cardCanvas() {
   return cv;
 }
 
+// What sets two records apart, said with their names: the picture goes to people who are neither of them.
+function vsNamed(me, peer) {
+  const a = me.label || t('你的喜欢'), b = peer.label || t('朋友的喜欢');
+  if (me.pop != null && peer.pop != null) {
+    const n = peer.pop - me.pop, at = { ends: [t('小众'), t('大众')], a: me.pop / 100, b: peer.pop / 100 };
+    return { said: n ? t('「{a}」比「{b}」小众 {n} 个点', { a: n > 0 ? a : b, b: n > 0 ? b : a, n: Math.abs(n) }) : t('「{a}」和「{b}」一样大众', { a, b }), big: [`${me.pop}%`, `${peer.pop}%`], cap: t('大众度'), at };
+  }
+  if (me.since && peer.since) {
+    const n = peer.since - me.since;
+    return { said: n ? t('「{a}」比「{b}」早 {n} 年开始点喜欢', { a: n > 0 ? a : b, b: n > 0 ? b : a, n: Math.abs(n) }) : t('「{a}」和「{b}」同一年开始点喜欢', { a, b }), big: [me.since, peer.since], cap: t('第一首喜欢') };
+  }
+  const n = me.n - peer.n;
+  return { said: n ? t('「{a}」的喜欢比「{b}」多 {n} 首', { a: n > 0 ? a : b, b: n > 0 ? b : a, n: Math.abs(n) }) : t('「{a}」和「{b}」喜欢的歌一样多', { a, b }), big: [me.n, peer.n], cap: t('首喜欢') };
+}
+// A sentence with two names in it, in lines that never cut a name.
+function nameLines(x, text, maxW) {
+  const out = [], w = (v) => x.measureText(v.trim()).width;
+  let cur = '';
+  // Chinese: what stands between the names is a phrase of its own (「小众 25 个点」); English breaks at any space
+  for (const k of text.match(LANG === 'en' ? /“[^”]*”\s*|[^“\s]+\s*/g : /「[^」]*」|[^「]+/g) || [text]) {
+    if (w(k) > maxW) return null;
+    if (cur && w(cur + k) > maxW) { out.push(cur.trim()); cur = k; } else cur += k;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.length <= 3 ? out : null;
+}
+async function pairCanvas() {
+  await document.fonts.ready;
+  const W = 1080, H = 1440, M = 80, AMBER = '#E9A55B', cw = (W - 2 * M - 56) / 2;
+  const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const x = cv.getContext('2d'), fam = getComputedStyle(document.body).fontFamily;
+  const font = (wt, px) => { x.font = `${wt} ${px}px ${fam}`; };
+  const me = { ...mine(), roast: GUEST.roast }, v = vsNamed(me, VS);
+  x.fillStyle = '#0b0b0c';
+  x.fillRect(0, 0, W, H);
+  drawMark(x, font, W, M);
+  x.textBaseline = 'alphabetic';
+  let size = 70, lines = null, y = M + 90;
+  for (size of [70, 62, 54, 46]) { font(600, size); if ((lines = nameLines(x, v.said, W - 2 * M))) break; }
+  lines ||= wrapLines(x, v.said, W - 2 * M).slice(0, 4);
+  x.fillStyle = INK;
+  for (const l of lines) { y += size; x.fillText(l, M, y); y += size * 0.24; }
+  // where the two stand on one line
+  if (v.at) {
+    y += 66;
+    const at = (k) => M + 14 + (W - 2 * M - 28) * Math.min(1, Math.max(0, k));
+    x.lineCap = 'round';
+    x.lineWidth = 4;
+    x.strokeStyle = 'rgba(255,255,255,.16)';
+    x.beginPath(); x.moveTo(M, y); x.lineTo(W - M, y); x.stroke();
+    for (const [k, c] of [[v.at.b, '#e9e7e3'], [v.at.a, AMBER]]) { x.fillStyle = c; x.beginPath(); x.arc(at(k), y, 15, 0, 7); x.fill(); }
+    font(400, 24);
+    x.fillStyle = INK3;
+    x.fillText(v.at.ends[0], M, y + 52);
+    x.textAlign = 'right';
+    x.fillText(v.at.ends[1], W - M, y + 52);
+    x.textAlign = 'left';
+    y += 52;
+  }
+  const footY = H - M, rows = await ownRows() || await qrRows();
+  [[me, AMBER, 0], [VS, '#e9e7e3', 1]].forEach(([d, c, i]) => {
+    const l = M + i * (cw + 56);
+    let q = y + 166;
+    font(600, 130);
+    x.fillStyle = c;
+    x.fillText(String(v.big[i]), l - 4, q, cw);
+    font(400, 30);
+    x.fillStyle = INK3;
+    x.fillText(v.cap, l, q += 50);
+    q += 26;
+    const name = d.label || t(i ? '朋友的喜欢' : '你的喜欢');
+    font(600, 46);
+    x.fillStyle = INK;
+    for (const k of (headLines(x, name, cw) || wrapLines(x, name, cw)).slice(0, 3)) { q += 58; x.fillText(k, l, q); }
+    if (d.roast) {
+      q += 18;
+      font(400, 34);
+      x.fillStyle = INK2;
+      const most = Math.max(0, Math.floor((footY - (i ? qrSide(rows) + 40 : 100) - q) / 50)), all = wrapLines(x, d.roast, cw);
+      all.slice(0, most).forEach((k, n) => { q += 50; x.fillText(n === most - 1 && all.length > most ? `${[...k].slice(0, -1).join('')}…` : k, l, q); });
+    }
+  });
+  font(400, 28);
+  x.fillStyle = INK3;
+  for (const [i, l] of (wrapLines(x, t('Claude 给两份歌单起了名字，各锐评一句'), W - 2 * M - qrSide(rows) - 60)).slice(0, 2).entries()) x.fillText(l, M, footY - 40 + i * 40);
+  if (rows) drawQr(x, font, rows, t('扫码，拿你的歌单来比'), W - M, footY);
+  return cv;
+}
+
 let card = null;
 const WECHAT = /MicroMessenger/i.test(navigator.userAgent);
 // apps' own browsers (as server.py _INAPP): saving happens by pressing and holding the picture, and Android WeChat
@@ -2380,8 +2492,8 @@ function cardLinkHTML(l) {
       <button class="tb" data-k="unlink">${t('收回')}</button></div>`
     : `<button class="tb" data-k="cardlink">${I.link}<span>${t('生成链接')}</span></button>`;
 }
-async function drawCard() {
-  const cv = await cardCanvas();
+async function drawCard(pair) {
+  const cv = await (pair ? pairCanvas() : cardCanvas());
   const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
   return { blob, file: new File([blob], 'zhiyin.png', { type: 'image/png' }), cv, url: URL.createObjectURL(blob) };
 }
@@ -2423,21 +2535,22 @@ async function savePic() {
   Object.assign(document.createElement('a'), { href: card.url, download: 'zhiyin.png' }).click();
   ev('share_save');
 }
-async function shareCard(btn) {
+async function shareCard(btn, pair) {
   btn.disabled = true;
   try {
-    const c = await drawCard();
+    const c = await drawCard(pair);
     if (card?.url && card !== pic) URL.revokeObjectURL(card.url);
     card = c;
+    c.pair = pair && vsNamed(mine(), VS).said;
     const { cv, file } = c;
     const d = $('#shareD');
     const coarse = matchMedia('(pointer: coarse)').matches;
     const phone = !INAPP && navigator.canShare?.({ files: [file] }) && coarse;
     const hold = INAPP || (coarse && !phone);
     // the sample listener's card can be saved, not linked: a link is someone's own record
-    const linkable = guest() || !SAMPLE();
+    const linkable = !pair && (guest() || !SAMPLE());
     d.innerHTML = `<div class="sc-in">
-      <img class="sc-img" src="${card.url}" alt="${esc(EAR.label || t('你的喜欢'))}" width="1080" height="1440">
+      <img class="sc-img" src="${card.url}" alt="${esc(c.pair || EAR.label || t('你的喜欢'))}" width="1080" height="1440">
       ${hold ? `<p class="sc-hint">${t('长按图片，保存或发给朋友')}</p>` : ''}
       <div class="sc-acts">
         ${phone ? `<button class="btn" data-k="sharenow">${I.share}<span>${t('分享')}</span></button>` : ''}
@@ -2487,7 +2600,7 @@ async function cardAct(k, btn) {
   const l = linkFor();
   // the link rides along where the app keeps text with an image (Messages, X, LINE); ?ref=card counts who it brings
   if (k === 'sharenow') {
-    try { await navigator.share({ files: [card.file], text: `${EAR.label || t('你的喜欢')}${guest() && EAR.roast ? `\n${t('Claude 锐评')}：${EAR.roast}` : cardLine() ? `\n${cardLine()}` : ''}\n${l ? l.url : `${location.origin}/card?ref=card`}` }); ev('share_send'); } catch {}
+    try { await navigator.share({ files: [card.file], text: card.pair ? `${card.pair}\n${backTo('card')}` : `${EAR.label || t('你的喜欢')}${guest() && EAR.roast ? `\n${t('Claude 锐评')}：${EAR.roast}` : cardLine() ? `\n${cardLine()}` : ''}\n${l ? l.url : backTo('card')}` }); ev('share_send'); } catch {}
     return;
   }
   if (k === 'cardlink') return makeLink(btn);
@@ -2646,7 +2759,7 @@ function makerHTML() {
     <div class="mk-t">${VS ? `<div class="mk-vs">${vsCard(t('朋友的歌单，Claude 叫它'), VS, true)}</div>
       <h2>${t('贴你的歌单，和 TA 比比')}</h2>
       <p class="mk-sub">${t('Claude 也给你的口味起个名字、锐评一句，再和 TA 的并排放。')}</p>` : `<h2>${t('让 Claude 锐评你的歌单')}</h2>
-      <p class="mk-sub">${t('贴上你的喜欢：Claude 给你的口味起个名字，锐评一句，再把这些歌按年份画成一张唱片。')}</p>`}</div>
+      <p class="mk-sub">${t('只看你收藏的歌，不看放了几遍：Claude 给你的口味起个名字，锐评一句，再按年份画成一张唱片。')}</p>`}</div>
     <div class="mk-f">
       <div class="mk-apps" role="radiogroup" aria-label="${t('你用哪个 App 听歌')}">${['163', 'qq'].map((x) => `<button type="button" role="radio" aria-checked="${x === a}" data-k="mkapp" data-app="${x}">${APP_MARK[x]}${appShort(x)}</button>`).join('')}</div>
       <ol class="mk-steps">${stepsHTML(a)}</ol>
@@ -2706,6 +2819,7 @@ function guestNextHTML() {
   if (!VS && picShown()) return `${follow}<section class="sec g-next"><div class="g-acts">${other}</div></section>`;   // sending it is under the picture
   return `${VS ? vsHTML() : ''}<section class="sec g-next"><h2>${VS ? t('把结果发给 TA') : GUEST.pop != null ? t('发给朋友，看谁更大众') : t('发给朋友，比比谁的歌更老')}<small>${t('朋友点开链接、贴上自己的歌单，两张就并排比一比。')}</small></h2>
     <div class="g-acts"><button class="btn" data-k="vslink">${I.share}<span>${VS ? t('发给 TA') : t('发给朋友比一比')}</span></button>
+      ${VS ? `<button class="tb" data-k="pairpic">${I.save}<span>${t('存成一张图')}</span></button>` : ''}
       ${other}</div>
     <div class="vs-out" hidden><textarea readonly rows="3" aria-label="${t('发给朋友的话')}"></textarea></div></section>${follow}`;
 }
@@ -2715,8 +2829,8 @@ function picHTML() {
   return `<h1 class="vh">${esc(EAR.label || t('你的喜欢'))}</h1>
     <div class="g-pic"><img width="1080" height="1440" alt="${esc([EAR.label, EAR.roast].filter(Boolean).join('。') || t('你的喜欢'))}"${pic?.k === picKey() && pic.src ? ` class="in" src="${pic.src}"` : ''}></div>
     ${picHeld() ? `<p class="g-hold">${t('长按图片，保存或发给朋友')}</p>` : ''}
-    <div class="g-acts">${picHeld() ? '' : `<button class="btn" data-k="savepic">${I.save}<span>${t('保存图片')}</span></button>`}
-      ${VS ? '' : `<button class="tb" data-k="vslink">${I.share}<span>${t('发给朋友比一比')}</span></button>`}
+    <div class="g-acts">${VS ? '' : `<button class="btn" data-k="vslink">${I.share}<span>${t('发给朋友比一比')}</span></button>`}
+      ${picHeld() ? '' : `<button class="${VS ? 'btn' : 'tb'}" data-k="savepic">${I.save}<span>${t('保存图片')}</span></button>`}
       <button class="tb ico" data-k="grelabel" title="${t('换个说法')}" aria-label="${t('换个说法')}">${I.refresh}</button></div>
     ${VS ? '' : `<div class="vs-out" hidden><textarea readonly rows="3" aria-label="${t('发给朋友的话')}"></textarea></div>`}`;
 }
@@ -3725,6 +3839,7 @@ async function act(k, btn) {
   else if (k === 'gyear' && GUEST) seeYear(btn);
   else if (k === 'follow' && GUEST) follow(btn);
   else if (k === 'vslink' && GUEST) vsLink(btn);
+  else if (k === 'pairpic' && GUEST && VS) shareCard(btn, true);
   else if (k === 'vsjump') $('.g-vs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   else if (k === 'jyt') toFront('youtube');
   else if (k === 'mkapp') pickMakerApp(btn.dataset.app);
