@@ -35,7 +35,6 @@ struct RootView: View {
                 .environment(\.plan, plan)
                 .overlay { if shelf.stage == .failed { ZStack { Color.ground.ignoresSafeArea(); Failed(text: "没有连上知音") { Task { await shelf.refresh(force: true) } } } } }
                 .modifier(Behind(p: Stage.shared.p))
-                .accessibilityHidden(player.isOpen)
                 Dock(plan: plan).ignoresSafeArea()
             }
         }
@@ -45,7 +44,7 @@ struct RootView: View {
 
     private func stack<V: View>(_ t: Way.Tab, @ViewBuilder _ root: () -> V) -> some View {
         Pages(tab: t, root: root())
-            .opacity(way.tab == t ? 1 : 0).allowsHitTesting(way.tab == t).accessibilityHidden(way.tab != t)
+            .opacity(way.tab == t ? 1 : 0).allowsHitTesting(way.tab == t)
     }
 }
 
@@ -57,7 +56,7 @@ private struct Pages<Root: View>: View {
 
     var body: some View {
         NavigationStack(path: Binding(get: { way.paths[tab] ?? [] }, set: { way.paths[tab] = $0 })) {
-            root.navigationDestination(for: Place.self) { p in
+            root.modifier(Unseen(tab: tab)).navigationDestination(for: Place.self) { p in
                 Group {
                     switch p {
                     case .kind(let l): KindView(lane: l)
@@ -66,11 +65,17 @@ private struct Pages<Root: View>: View {
                     case .asked(let a): AskedView(made: a)
                     }
                 }
-                .modifier(Grown(from: way.from[p], in: space))
+                .modifier(Unseen(tab: tab)).modifier(Grown(from: way.from[p], in: space))
             }
         }
         .environment(\.pictures, space)
     }
+}
+/// A page that is covered by the player or stands in another tab isn't read out. Said inside the stack: it doesn't hear it from outside.
+private struct Unseen: ViewModifier {
+    let tab: Way.Tab
+    @Environment(Way.self) private var way
+    func body(content: Content) -> some View { content.accessibilityHidden(Player.shared.isOpen || way.tab != tab) }
 }
 private struct Grown: ViewModifier {
     let from: String?, space: Namespace.ID

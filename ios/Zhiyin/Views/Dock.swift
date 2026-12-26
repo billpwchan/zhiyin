@@ -11,10 +11,9 @@ struct Dock: View {
 
     var body: some View {
         let out = player.needsWindow
-        Drawn(plan: plan, p: stage.p, f: stage.face == .sleeve ? 0 : 1, q: out ? 1 : 0, s: player.current == nil ? 0 : 1, n: said == nil ? 0 : 1, away: way.typing ? 1 : 0, notice: said)
+        Drawn(plan: plan, p: stage.p, f: stage.face == .sleeve ? 0 : 1, q: out ? 1 : 0, n: said == nil ? 0 : 1, away: way.typing ? 1 : 0, notice: said)
             .animation(Move.stage, value: out)
             .animation(Move.step, value: said?.id)
-            .animation(Move.step, value: player.current == nil)
             .animation(Move.quick, value: way.typing)
             .onChange(of: player.isOpen) { stage.go(player.isOpen) }
             .onChange(of: player.current?.v) {
@@ -38,18 +37,19 @@ struct Dock: View {
 /// One frame of it.
 private struct Drawn: View, Animatable {
     let plan: Plan
-    var p: CGFloat, f: CGFloat, q: CGFloat, s: CGFloat, n: CGFloat, away: CGFloat
+    var p: CGFloat, f: CGFloat, q: CGFloat, n: CGFloat, away: CGFloat
     let notice: Player.Notice?
     private var stage: Stage { .shared }
     private var player: Player { .shared }
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
-        get { .init(.init(p, f), .init(.init(q, s), .init(n, away))) }
-        set { p = newValue.first.first; f = newValue.first.second; q = newValue.second.first.first; s = newValue.second.first.second; n = newValue.second.second.first; away = newValue.second.second.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>> {
+        get { .init(.init(p, f), .init(q, .init(n, away))) }
+        set { p = newValue.first.first; f = newValue.first.second; q = newValue.second.first; n = newValue.second.second.first; away = newValue.second.second.second }
     }
 
     var body: some View {
-        let p = min(1, max(0, p)), dock = plan.dock(song: s, said: n * (1 - p)), box = mix(dock, plan.whole, p)
+        // the song's line has no way in between: the first song arrives before the first frame, too early for anything to move
+        let p = min(1, max(0, p)), dock = plan.dock(song: player.current == nil ? 0 : 1, said: n * (1 - p)), box = mix(dock, plan.whole, p)
         let _ = note(p, dock)
         let side = mix(30, plan.screen, p)
         ZStack(alignment: .topLeading) {
@@ -57,8 +57,8 @@ private struct Drawn: View, Animatable {
                 if p < 0.4 { DockGround(round: side).opacity(1 - ramp(p, 0.08, 0.4)) }
                 NowView(plan: plan).frame(width: plan.size.width, height: plan.size.height).opacity(ramp(p, 0.06, 0.45))
                     .allowsHitTesting(player.isOpen).accessibilityHidden(p < 0.6)
-                // always there, seen or not: a finger that takes hold here goes on being heard all the way up
-                DockFace(plan: plan, notice: notice, said: n, room: q, bare: p == 0).frame(width: dock.width, height: dock.height).opacity(1 - ramp(p, 0, 0.26)).allowsHitTesting(!player.isOpen).accessibilityHidden(p > 0.1)
+                // there all the way up while a finger holds it, seen or not; gone once the player has opened: clear buttons are still buttons
+                if p < 1 || !player.isOpen { DockFace(plan: plan, notice: notice, said: n, room: q, bare: p == 0).frame(width: dock.width, height: dock.height).opacity(1 - ramp(p, 0, 0.26)).allowsHitTesting(!player.isOpen).accessibilityHidden(p > 0.1) }
             }
             .frame(width: box.width, height: box.height, alignment: .top)
             .clipShape(.rect(cornerRadius: p == 1 ? 0 : side, style: .continuous))

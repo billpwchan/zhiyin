@@ -96,9 +96,13 @@ final class Walk: XCTestCase {
         app.swipeUp(); app.swipeUp(); shot("53-artist-down", after: 1.5)
         shot("53-artist-end")
         let album = app.buttons.allElementsBoundByIndex.first { let f = $0.frame; return f.width > 120 && f.width < 170 && f.minX >= 0 && f.minY > 100 && f.maxY < 640 }
-        album?.tap(); shot("54-album", after: 5)
+        if let album {
+            print("WORDS album", album.label, album.frame, album.isHittable)
+            album.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); shot("54-album", after: 5)
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label IN %@", ["相近的歌手", "相近的歌手", "Similar artists"])).allElementsBoundByIndex.contains { $0.isHittable }, "a finger on an album opens it")
+        }
         press("返回", "Back"); Thread.sleep(forTimeInterval: 1); press("返回", "Back"); Thread.sleep(forTimeInterval: 1)
-        tab(0); press("账号与播放", "帳戶與播放", "Account and playback"); shot("55-settings", after: 2)
+        tab(0); shot("55-before", after: 1); press("账号与播放", "帳戶與播放", "Account and playback"); shot("55-settings", after: 2)
         app.terminate()
         open(["-zy.out", "YES"], signedIn: false); shot("56-door", after: 3)
     }
@@ -132,6 +136,15 @@ final class Walk: XCTestCase {
         let then = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["进度", "進度", "Position"])).firstMatch.value as? String ?? ""
         print("WORDS then", then)
         XCTAssert(has("暂停", "暫停", "Pause"), "and goes on")
+    }
+
+    /// Which buttons of a name there are, and which of them a finger would reach.
+    @MainActor func testWhich() {
+        open(); Thread.sleep(forTimeInterval: 4); press("播放", "Play"); Thread.sleep(forTimeInterval: 6); line.tap(); Thread.sleep(forTimeInterval: 2)
+        for b in app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["暂停", "播放", "Pause", "Play"])).allElementsBoundByIndex { print("WORDS", b.elementType.rawValue, b.label, b.frame, b.isHittable) }
+        press("暂停"); Thread.sleep(forTimeInterval: 1.5)
+        for b in app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["暂停", "播放", "Pause", "Play"])).allElementsBoundByIndex { print("WORDS then", b.elementType.rawValue, b.label, b.frame, b.isHittable) }
+        shot("35-which")
     }
 
     @MainActor func testWords() {

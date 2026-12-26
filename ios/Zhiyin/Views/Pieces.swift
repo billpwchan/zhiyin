@@ -333,10 +333,10 @@ struct TopLine: View {
                     }.buttonStyle(Press(scale: 0.88)).accessibilityLabel(Text("返回"))
                 }
                 Spacer()
-                if !songs.isEmpty { PlayDisc(songs: songs, src: src, side: 36).frame(width: 48, height: 48).scaleEffect(shown ? 1 : 0.6).opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown) }
+                if shown, !songs.isEmpty { PlayDisc(songs: songs, src: src, side: 36).frame(width: 48, height: 48).transition(.scale(scale: 0.6).combined(with: .opacity)) }
             }.padding(.horizontal, 10)
         }
-        .frame(height: 48).padding(.top, plan.safe.top)
+        .frame(maxWidth: .infinity).frame(height: 48).padding(.top, plan.safe.top)
         .background { Rectangle().fill(.ultraThinMaterial).overlay(Color.ground.opacity(0.62)).mask { LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -18).opacity(shown ? 1 : 0).allowsHitTesting(false) }
         .animation(Move.quick, value: shown).ignoresSafeArea(edges: .top)
     }
@@ -433,17 +433,6 @@ private struct SwipeBack: UIViewControllerRepresentable {
     }
     func makeUIViewController(context: Context) -> Host { Host() }
     func updateUIViewController(_ c: Host, context: Context) {}
-}
-
-/// What scrolls away goes dark under the clock instead of meeting a bar.
-struct Fade: View {
-    let on: Bool
-    var extra: CGFloat = 0
-    var body: some View {
-        LinearGradient(stops: [.init(color: .ground.opacity(0.94), location: 0), .init(color: .ground.opacity(0.8), location: 0.62), .init(color: .ground.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-            .frame(height: 64 + extra).ignoresSafeArea(edges: .top).opacity(on ? 1 : 0)
-            .animation(.easeOut(duration: 0.18), value: on).allowsHitTesting(false)
-    }
 }
 
 struct Failed: View {
