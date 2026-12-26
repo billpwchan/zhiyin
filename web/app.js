@@ -2455,7 +2455,7 @@ async function shareCard(btn) {
 async function addressOf(cv) {
   try {
     const jpg = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.9));
-    const r = await fetch('/api/card/tmp', { method: 'POST', body: jpg, headers: { 'Content-Type': 'image/jpeg' } });
+    const r = await fetch('/api/card/tmp', { method: 'POST', body: jpg, headers: { 'Content-Type': 'image/jpeg', ...(guest() || !S.me?.uid ? {} : { 'X-Zhiyin-Uid': S.me.uid }) } });
     return r.ok ? (await r.json()).url : null;
   } catch { return null; }   // the blob picture stays: most browsers save it anyway
 }
