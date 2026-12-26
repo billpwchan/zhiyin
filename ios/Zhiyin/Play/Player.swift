@@ -330,7 +330,8 @@ final class Player {
         if fails >= 4 || code < 0 {
             from = elapsed; set(playing: false); fails = 0; started = false
             if code == -3 { Task { sayNo(await AppleMusic.door()) }; return }
-            return say(code == -2 ? String(localized: "没有连上 Apple Music，稍后再试") : String(localized: "YouTube 现在不给你的网络放歌，换个网络再试"))
+            return say(code == -2 ? String(localized: "没有连上 Apple Music，稍后再试") : code == -1 ? String(localized: "没有连上 YouTube，换个网络再试")
+                       : String(localized: "YouTube 现在不给你的网络放歌，换个网络再试"))
         }
         say(String(localized: "《\(s.name)》在你那里放不了，换下一首"))
         Task { try? await Task.sleep(for: .milliseconds(900)); if current == s, started { pass(5) } }

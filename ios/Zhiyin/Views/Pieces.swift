@@ -15,6 +15,7 @@ final class Way {
     var typing = false                       // the keyboard is up: the bar makes room, unless YouTube's picture is in it
 
     func open(_ p: Place) {
+        guard !Pinch.busy else { return }
         Player.shared.isOpen = false
         guard paths[tab]?.last != p else { return }
         paths[tab, default: []].append(p)
@@ -40,6 +41,7 @@ struct Heart: View {
     var body: some View {
         let on = Shelf.shared.isLiked(song)
         Button {
+            guard !Pinch.busy else { return }
             Bump.press()
             if !on { beat += 1 }
             Shelf.shared.like(song, !on)

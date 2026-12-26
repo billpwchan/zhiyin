@@ -42,7 +42,7 @@ struct MainButton: View {
     let act: () -> Void
 
     var body: some View {
-        Button(action: act) {
+        Button { if !Pinch.busy { act() } } label: {
             HStack(spacing: 8) { GlyphView(glyph, 17); if !bare { Text(title).font(.zy(16, .semibold)).lineLimit(1).fixedSize() } }
                 .padding(.leading, 15).padding(.trailing, bare ? 15 : 19).frame(height: 46)
                 .foregroundStyle(strong ? Color.ground : Color.ink)

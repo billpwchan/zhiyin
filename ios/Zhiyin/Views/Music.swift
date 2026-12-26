@@ -111,7 +111,7 @@ struct MusicView: View {
             }
         }.padding(.leading, 20)
     }
-    private func play(_ s: Song) { Player.shared.play(flat, at: flat.firstIndex(of: s) ?? 0) }
+    private func play(_ s: Song) { if !Pinch.busy { Player.shared.play(flat, at: flat.firstIndex(of: s) ?? 0) } }
 
     private func arrange() {
         let songs = shelf.mine.filter { tongue.isEmpty || $0.g == tongue }
@@ -158,6 +158,9 @@ struct MusicView: View {
 
 /// Two fingers on a scrolling page: how far apart they went, and nil when they leave.
 struct Pinch: UIGestureRecognizerRepresentable {
+    /// A finger of a pinch lifts over some button, which then takes it for a press.
+    static var busy: Bool { on || Date.now.timeIntervalSince(left) < 0.35 }
+    private static var on = false, left = Date.distantPast
     let change: (CGFloat?) -> Void
     final class Beside: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
@@ -170,8 +173,8 @@ struct Pinch: UIGestureRecognizerRepresentable {
     }
     func handleUIGestureRecognizerAction(_ g: UIPinchGestureRecognizer, context: Context) {
         switch g.state {
-        case .began, .changed: change(g.scale)
-        case .ended, .cancelled, .failed: change(nil)
+        case .began, .changed: Self.on = true; change(g.scale)
+        case .ended, .cancelled, .failed: Self.on = false; Self.left = .now; change(nil)
         default: break
         }
     }

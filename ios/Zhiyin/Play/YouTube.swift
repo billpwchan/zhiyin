@@ -36,7 +36,7 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         tries += 1
         let n = tries
         Task {                                  // blocked half-way, the page says nothing at all
-            try? await Task.sleep(for: .seconds(14))
+            try? await Task.sleep(for: .seconds(25))
             guard n == tries, opening else { return }
             let play = want?.play == true
             lost()
