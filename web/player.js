@@ -123,9 +123,10 @@ function mix(songs, first, most = 60) {
   while (left.length && done.length < most) {
     const prev = done.at(-1), last = done.slice(-8).map((s) => s.a[0]?.[0]);
     let best = 0, bv = -9;
+    // a long list is sampled; a short one is looked through, or the only other artist left could be missed
     for (let k = 0; k < 46 && k < left.length; k++) {
-      const i = Math.random() * left.length | 0, s = left[i];
-      const w = 1.3 * near(prev, s) + .5 * Math.min(1, days(s.last) / 60) + .12 * Math.min(6, s.n || 0) + .5 * Math.random() - 2 * last.includes(s.a[0]?.[0]);
+      const i = left.length > 46 ? Math.random() * left.length | 0 : k, s = left[i];
+      const w = 1.3 * near(prev, s) + .5 * Math.min(1, days(s.last) / 60) + .12 * Math.min(6, s.n || 0) + .5 * Math.random() - 2 * last.includes(s.a[0]?.[0]) - 2 * (!!prev && last.at(-1) === s.a[0]?.[0]);
       if (w > bv) { bv = w; best = i; }
     }
     done.push(left.splice(best, 1)[0]);
