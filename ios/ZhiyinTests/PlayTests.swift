@@ -48,10 +48,7 @@ private final class Pretend: Deck {
         let e = AppleMusic(deck: deck, spare: spare.map { s in { s } }, find: find, door: { door }), log = Log()
         engine = e
         e.patience = patience; e.wall = { log.now }
-        let was = UserDefaults.standard.string(forKey: "source")
-        UserDefaults.standard.set("apple", forKey: "source")
-        let p = Player([.apple: e])
-        UserDefaults.standard.set(was, forKey: "source")
+        let p = Player([.apple: e], .apple)
         p.wall = { log.now }
         p.record = { b in log.all.append("\(b["vid"]!!) \(b["ev"]!!)") }
         return (p, log)
@@ -313,5 +310,140 @@ private final class Pretend: Deck {
     @Test func aListForYouTubeMusicWaitsHere() async {
         let u = await Handing.link(songs(3), at: 40, daily: "PL1")
         #expect(u.absoluteString == "https://music.youtube.com/watch?v=s0&list=PL1&t=40s")
+    }
+
+    private func keeping(_ keys: [String], _ body: () async -> Void) async {
+        let d = UserDefaults.standard, was = keys.map { d.string(forKey: $0) }
+        await body()
+        for (k, v) in zip(keys, was) { d.set(v, forKey: k) }
+    }
+    /// It plays here by itself. What was said to the question the first builds asked sends nobody away.
+    @Test func itPlaysHereUnlessTheySayOtherwise() async {
+        await keeping(["plays", "source"]) {
+            let d = UserDefaults.standard
+            d.removeObject(forKey: "plays"); d.removeObject(forKey: "source")
+            #expect(Source.kept == .youtube)
+            d.set("music", forKey: "source"); #expect(Source.kept == .youtube)
+            d.set("apple", forKey: "source"); #expect(Source.kept == .apple)
+            d.set("music", forKey: "plays"); #expect(Source.kept == .music)
+        }
+    }
+    /// Choosing the other app opens nothing and loses no place; back here, one press goes on from there.
+    @Test func choosingAWayToPlayGoesNowhere() async {
+        await keeping(["plays"]) {
+            let deck = Pretend(), (p, _) = player(deck)
+            p.play(songs(5), at: 1)
+            await settle { deck.on }
+            deck.at = 42; p.tick()
+            p.use(.music)
+            #expect(!p.playing && !p.handing && !deck.on && p.current?.v == "s1" && p.elapsed == 42)
+            p.next()
+            #expect(!p.handing && p.current?.v == "s2", "going along the list calls nobody")
+            p.previous(); p.seek(42); p.use(.apple); p.toggle()
+            await settle { deck.on }
+            #expect(p.playing && p.current?.v == "s1" && Int(deck.at) == 42)
+            p.clear()
+        }
+    }
+
+    /// A page's button is about that page. The same song on another page's list doesn't make it a pause button, and pressed there
+    /// the song plays on with that list after it.
+    @Test func everyPageHasItsOwnList() async {
+        let deck = Pretend(), (p, log) = player(deck), a = songs(6), b = [song("z1"), a[2], song("z2")]
+        p.play(a, at: 2, home: "a")
+        await settle { deck.on }
+        deck.at = 30; p.tick()
+        p.play(b, at: 1, home: "b")
+        #expect(p.playing && p.current == a[2] && p.home == "b" && p.upcoming.first?.v == "z2" && deck.loads.count == 1, "nothing starts again")
+        #expect(log.all == ["s2 start"])
+        p.play(b, at: 1, home: "b")
+        #expect(!p.playing, "pressed again on its own page it stops")
+        p.clear()
+    }
+    /// Today's button goes on from the song it had got to, also after other lists; the last song of all starts it again.
+    @Test func todayGoesOnWhereItWas() async {
+        let deck = Pretend(), (p, _) = player(deck), day = songs(5)
+        p.play(day, at: 0, home: "today:2027-01-15")
+        await settle { deck.on }
+        p.next(); p.next()
+        p.play([song("x")], home: "find")
+        #expect(p.place(in: day, of: "today:2027-01-15") == 2 && p.place(in: day, of: "today:2027-01-16") == 0 && p.place(in: day, of: "a") == 0)
+        p.play(day, at: 4, home: "today:2027-01-15")
+        #expect(p.place(in: day, of: "today:2027-01-15") == 0)
+        p.clear()
+        #expect(p.reached == nil)
+    }
+    /// In the morning the day's list waits in the dock, not last night's song; what sounds, or has only just stopped, stays.
+    @Test func aNewDayBringsItsList() async {
+        let deck = Pretend(), (p, log) = player(deck), old = songs(5), new = (0 ..< 5).map { song("n\($0)") }
+        Kept.forget()
+        p.ready(old, day: "2027-01-15")
+        p.play(old, at: 3, home: "today:2027-01-15")
+        await settle { deck.on }
+        p.ready(new, day: "2027-01-16")
+        #expect(p.playing && p.current?.v == "s3", "it sounds: nothing is taken away")
+        p.toggle(); log.now += 600
+        p.ready(new, day: "2027-01-16")
+        #expect(p.current?.v == "s3", "ten minutes later it is still theirs")
+        log.now += 8 * 3600
+        p.ready(new, day: "2027-01-16")
+        #expect(p.current?.v == "n0" && !p.playing && !p.started && p.elapsed == 0)
+        p.clear()
+    }
+    /// A song left in its first second is still what they left.
+    @Test func whatWasLeftIsLeftThere() async {
+        let deck = Pretend(), (p, log) = player(deck)
+        p.play([song("x"), song("y")], at: 1, home: "find")
+        await settle { deck.on }
+        p.toggle()
+        let (q, _) = player(Pretend()); q.wall = { log.now + 60 }
+        q.ready(songs(5), day: "2027-01-15"); q.ready(songs(4), day: "2027-01-15")
+        #expect(q.current?.v == "y")
+        p.clear(); q.clear()
+    }
+    /// How far a list handed over has got.
+    @Test func whereYouTubeMusicWouldBe() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000), h = Handed(songs: songs(5), at: 100, when: t, home: "")
+        #expect(h.now(t + 60) == nil, "straight back")
+        #expect(h.now(t + 95) == nil, "still the first song")
+        #expect(h.now(t + 150) == 1 && h.now(t + 550) == 3)
+        #expect(h.now(t + 4000) == nil, "long past its end")
+    }
+    @Test func backFromYouTubeMusicTheListIsWhereItGotTo() async {
+        let deck = Pretend(), (p, log) = player(deck)
+        p.play([song("x")], home: "find")
+        Handed(songs: songs(5), at: 0, when: log.now, home: "today:d").write()
+        p.toggle(); log.now += 450
+        p.offer()
+        #expect(p.notice?.undo != nil && p.current?.v == "x", "offered, not done")
+        p.notice?.undo?()
+        #expect(p.current?.v == "s2" && p.playing && p.home == "today:d" && Handed.read() == nil)
+        p.clear()
+    }
+    /// Under the ground: it says why nothing comes, and goes on by itself when it can; not after a long while.
+    @Test func withoutANetworkItWaits() async {
+        let deck = Pretend(), (p, log) = player(deck)
+        var off = false
+        p.offline = { off }
+        p.play(songs(5), at: 1)
+        await settle { deck.on }
+        deck.at = 20; p.tick()
+        off = true; log.now += 1; p.tick()
+        #expect(p.waits && p.notice != nil && p.notice?.undo == nil)
+        p.toggle(); off = false; log.now += 60; p.online()
+        #expect(p.playing, "one minute later")
+        off = true; log.now += 1; deck.at = 21; p.tick(); log.now += 1; p.tick(); p.toggle(); off = false; log.now += 900; p.online()
+        #expect(!p.playing, "a quarter of an hour later it keeps still")
+        p.clear()
+    }
+    /// What they put after the last song is still their list.
+    @Test func aSongPutAfterTheLastBelongsToTheList() async {
+        let deck = Pretend(), (p, _) = player(deck)
+        p.play(songs(2), at: 1, home: "a")
+        await settle { deck.on }
+        p.putNext(song("y")); p.notice = nil
+        p.next()
+        #expect(p.current?.v == "y" && p.notice == nil)
+        p.clear()
     }
 }

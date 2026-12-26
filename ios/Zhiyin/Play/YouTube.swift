@@ -16,7 +16,9 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     private var on = false                  // it should be sounding
     private var changing = false            // on its way to another song: YouTube says "paused" for the one it leaves
     private var fell = 0                    // times the page went down since it last played
-    private var dry = 0                     // times it asked for a song and nothing at all came
+    private var came = false                // the new song has shown itself: a "paused" from here on is a finger on the window
+    private var dry = 0                     // times it had to be woken since it last went on for a while
+    private var dryAt = 0.0
     #if DEBUG
     private static let log = Logger(subsystem: "art.billpwchan.zhiyin", category: "youtube")
     #endif
@@ -38,21 +40,25 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         view.accessibilityLabel = String(localized: "YouTube 播放窗口")
         return view
     }
-    /// Now and then WebKit's player hangs, and every song given to it hangs as well. Asked again, it may wake; a new page always does.
-    private func parched() {
-        guard on, changing || !begun else { return }
-        dry += 1
+    /// Now and then WebKit's player hangs: with nothing loaded, and then every song given to it hangs as well; or with the song
+    /// there, and it just doesn't go on. It is pushed, asked again, and at last given a new
+    /// page and the song from its start: from there it has never been seen to hang.
+    private func parched(_ has: Bool) {
+        guard on else { return }
+        dry += 1; dryAt = time
+        let ways = has ? ["push", "ask", "page"] : ["ask", "page"], way = dry <= ways.count ? ways[dry - 1] : nil
         #if DEBUG
-        Self.log.notice("dry \(self.dry)")
+        Self.log.notice("dry \(self.dry) \(way ?? "end", privacy: .public) at \(self.time)")
         #endif
-        switch dry {
-        case 1: put(held, true, time)
-        case 2:
+        switch way {
+        case "push": run("yt.seekTo(\(time),true);yt.playVideo()")
+        case "ask": put(held, true, time)
+        case "page":
             let old = view
             view = make(); view.frame = old.frame; view.autoresizingMask = old.autoresizingMask
             old.navigationDelegate = nil; old.stopLoading()
             old.superview?.addSubview(view); old.removeFromSuperview()
-            lost(); want?.play = true; open()
+            time = 0; dryAt = 0; lost(); want?.play = true; open()
         default: dry = 0; lost(); on = false; tell?(.failed(-1))
         }
     }
@@ -86,7 +92,7 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         open()
     }
     private func put(_ v: String, _ play: Bool, _ at: Double) {
-        changing = play; begun = false; spoke = false; puts += 1
+        changing = play; begun = false; spoke = false; came = false; puts += 1
         ask(v, play, at, puts, .now)
     }
     /// WebKit plays nothing in a page that has no window yet, and a song asked for too early may hang there for good.
@@ -98,8 +104,15 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         }
         run("\(play ? "yt.loadVideoById" : "yt.cueVideoById")('\(v)',\(Int(at)))")
         let s = held
-        if play { Task { try? await Task.sleep(for: .seconds(4)); if changing, held == s { changing = false } } }
+        if play { Task { try? await Task.sleep(for: .seconds(4)); if changing, held == s, n == puts { await settle() } } }
         if play { Task { try? await Task.sleep(for: .seconds(6)); if n == puts, !spoke, on, up { lost(); want?.play = true; open() } } }      // not a word: the page is gone
+    }
+    /// On its way for long enough: a "paused" that came meanwhile was passed over, and may have been a finger on the window.
+    private func settle() async {
+        let is2 = (try? await view.evaluateJavaScript("yt.getPlayerState()") as? Int) == 2
+        guard changing else { return }
+        changing = false
+        if is2, on { on = false; tell?(.paused) }
     }
     func follow(_ next: [Song]) {}
     func play() { on = true; up ? run("yt.playVideo()") : open(); if !up { want?.play = true } }
@@ -120,12 +133,18 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
             if let w = want { want = nil; put(w.v, w.play, w.at) }
         case "time":
             guard want == nil, begun else { return }
-            time = n
+            time = n; if dry > 0, n > dryAt + 6 { dry = 0 }
             if let d = (b["d"] as? NSNumber)?.doubleValue, d > 0 { length = d }
         case "state":
-            spoke = true; if n == 1 || n == 2 { begun = true }
-            switch Int(n) { case 1: on = true; changing = false; fell = 0; dry = 0; tell?(.playing); case 2: if !changing { on = false; tell?(.paused) }; case 0: tell?(.ended()); default: break }
-        case "dry": parched()
+            spoke = true; if n == 1 || n == 2 { begun = true }; if n == -1 || n == 3 { came = true }
+            switch Int(n) {
+            case 1: on = true; changing = false; fell = 0; tell?(.playing)
+            case 2:
+                if !changing || came { changing = false; on = false; tell?(.paused) }
+            case 0: tell?(.ended())
+            default: break
+            }
+        case "dry": parched(n > 0)
         case "error":
             let asked = on || want?.play == true
             if n < 0 { lost() }
@@ -176,7 +195,9 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     function onYouTubeIframeAPIReady(){yt=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,controls:0,fs:0,rel:0,iv_load_policy:3,disablekb:1,origin:'https://art.billpwchan.zhiyin',widget_referrer:'https://art.billpwchan.zhiyin'},
     events:{onReady(){say('ready')},onStateChange(e){say('state',e.data);tick()},onError(e){say('error',e.data)}}})}
     const tick=()=>{if(yt&&yt.getCurrentTime)say('time',yt.getCurrentTime(),yt.getDuration())};
-    let dry=0;setInterval(()=>{const s=yt&&yt.getPlayerState?yt.getPlayerState():-1;if(s==1||s==3)tick();dry=s==3&&!yt.getVideoLoadedFraction()?dry+1:0;if(dry==18){dry=0;say('dry')}},250);
+    let dry=0,far=12,last=-1,well=0;setInterval(()=>{const s=yt&&yt.getPlayerState?yt.getPlayerState():-1;if(s==1||s==3)tick();if(s!=1&&s!=3){dry=0;return}
+    const t=yt.getCurrentTime();if(t!=last){well++;dry=0}else if(s==3){well=0;dry++}last=t;if(well>24)far=12;
+    if(dry>=far){const has=yt.getVideoLoadedFraction()*yt.getDuration()>t+2;dry=0;far=has?12:24;say('dry',has?1:0)}},250);
     let n=0;const get=()=>{const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>++n<4?setTimeout(get,700*n):say('error',-1);document.head.append(s)};get()
     </script>
     """

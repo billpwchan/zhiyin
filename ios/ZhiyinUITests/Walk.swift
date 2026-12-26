@@ -9,7 +9,7 @@ final class Walk: XCTestCase {
 
     @MainActor private func open(_ more: [String] = [], signedIn: Bool = true) {
         let a = XCUIApplication()
-        a.launchArguments = ["-source", "youtube", "-zy.origin", env["ORIGIN"] ?? "http://localhost:8853"] + (signedIn ? ["-zy.uid", "bill"] : []) + (env["ARGS"]?.split(separator: " ").map(String.init) ?? []) + more
+        a.launchArguments = (more.contains("-plays") || more.contains("-source") ? [] : ["-plays", "youtube"]) + ["-zy.origin", env["ORIGIN"] ?? "http://localhost:8853"] + (signedIn ? ["-zy.uid", "bill"] : []) + (env["ARGS"]?.split(separator: " ").map(String.init) ?? []) + more
         a.launch()
         Self.app = a
     }
@@ -23,7 +23,10 @@ final class Walk: XCTestCase {
     @MainActor private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
     /// The song's line in the dock, on any phone: just over the tabs.
-    @MainActor private var line: XCUICoordinate { let t = app.buttons.matching(NSPredicate(format: "label IN %@", ["今天", "Today"])).firstMatch.frame; return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 110, dy: t.minY - 30)) }
+    @MainActor private var line: XCUICoordinate {
+        let t = app.buttons.matching(NSPredicate(format: "label IN %@", ["今天", "Today"])).firstMatch.frame, card = has("暂停", "暫停", "Pause")      // the card: beside YouTube's window, over the buttons
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 262, dy: t.minY - (card ? 165 : 26)))
+    }
 
     /// The first kind of music on the page, wherever this phone puts it.
     @MainActor private func kind() { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "东京律动")).firstMatch.tap() }
@@ -184,10 +187,86 @@ final class Walk: XCTestCase {
     }
 
     /// Which buttons of a name there are, and which of them a finger would reach.
+    /// A press makes a sound here. Nobody is asked first, and nobody is sent away: not a new listener, and not one who
+    /// named YouTube Music when the first builds still asked.
+    @MainActor func testHere() {
+        continueAfterFailure = true
+        for (n, before) in [[], ["-source", "music"]].enumerated() {
+            open(before + ["-zy.alone", "9", "-fresh", "1"]); Thread.sleep(forTimeInterval: 4)
+            press("播放", "Play"); Thread.sleep(forTimeInterval: 5)
+            XCTAssertEqual(app.state, .runningForeground, "the app stays in front")
+            XCTAssert(has("暂停", "暫停", "Pause"), "it plays here at the first press")
+            shot("60-here-\(n)")
+            app.terminate()
+        }
+        open(["-plays", "youtube", "-zy.alone", "9"]); Thread.sleep(forTimeInterval: 4)
+        press("播放", "Play"); Thread.sleep(forTimeInterval: 4); line.tap(); shot("61-open", after: 2)
+        XCTAssert(has("暂停", "暫停", "Pause"), "the card opens the player, and the song goes on")
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label IN %@", ["去 YouTube Music 接着听", "到 YouTube Music 接著聽", "Continue in YouTube Music"])).firstMatch.exists, "the way out says where it goes")
+        shot("62-alone", after: 12)
+        XCTAssertFalse(has("下一首", "Next"), "left alone, the song has the screen")
+        at(0.5, 0.85).tap(); shot("63-back", after: 1)
+        XCTAssert(has("下一首", "Next"), "a touch brings it back"); XCTAssert(has("暂停", "暫停", "Pause"), "and presses nothing")
+        press("更多", "More"); Thread.sleep(forTimeInterval: 1); press("用什么放歌", "用甚麼放歌", "Play songs with"); shot("64-ways", after: 1.5)
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "YouTube Music App")).firstMatch
+        other.tap(); Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(app.state, .runningForeground, "choosing the other app opens nothing"); shot("65-other")
+        XCTAssert(has("在 YouTube Music 里放", "在 YouTube Music 播放", "Play in YouTube Music") && !has("下一首", "Next"), "one thing to press, and it says where it leads")
+        press("改在知音里放", "改在知音裡放", "Play in Zhiyin instead"); shot("66-here-again", after: 5)
+        XCTAssert(has("暂停", "暫停", "Pause"), "one press and it plays here again")
+    }
+
+    /// The song goes with them through every page, and is still there when they come back from somewhere else.
+    @MainActor func testAway() {
+        open(["-told.away", "0"]); continueAfterFailure = true; Thread.sleep(forTimeInterval: 4)
+        press("播放", "Play"); Thread.sleep(forTimeInterval: 5); shot("73-today")
+        at(0.5, 0.5).press(forDuration: 0.03, thenDragTo: at(0.5, 0.12), withVelocity: 900, thenHoldForDuration: 0); shot("74-down", after: 1)
+        at(0.8, 0.78).press(forDuration: 0.03, thenDragTo: at(0.8, 0.3), withVelocity: 900, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(has("上一首", "Previous"), "a thumb that scrolls from the card opens nothing")
+        tab(1); shot("75-music", after: 1.2)
+        XCTAssert(has("播放", "Play"), "another page's button plays that page"); kind(); shot("76-kind", after: 1.2)
+        tab(2); app.textFields.firstMatch.tap(); app.typeText("dean"); shot("77-typing", after: 2)
+        XCTAssert(has("暂停", "暫停", "Pause") || !app.buttons.matching(NSPredicate(format: "label IN %@", ["播放", "Play"])).firstMatch.isHittable, "typing stops nothing")
+        app.typeText("\n"); shot("78-found", after: 2)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "What 2 Do")).firstMatch.tap(); Thread.sleep(forTimeInterval: 5)
+        line.tap(); Thread.sleep(forTimeInterval: 1.5); press("接下来", "接下來", "Up next"); shot("78-next", after: 1.5); press("接下来", "接下來", "Up next")
+        at(0.5, 0.2).press(forDuration: 0.03, thenDragTo: at(0.5, 0.8)); Thread.sleep(forTimeInterval: 1.2)
+        XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 9); app.activate(); shot("79-back", after: 1.6)
+        XCTAssert(has("去 YouTube Music", "到 YouTube Music", "YouTube Music"), "the way to go on with the phone locked is there, once or twice")
+        Thread.sleep(forTimeInterval: 2); XCTAssert(has("暂停", "暫停", "Pause"), "it plays again by itself")
+    }
+
+    /// YouTube's window keeps its own tap, also before the song has come: it stops, and what the dock says is so.
+    @MainActor func testWindow() {
+        open(); continueAfterFailure = true; Thread.sleep(forTimeInterval: 4)
+        func window() -> XCUICoordinate { let t = app.buttons.matching(NSPredicate(format: "label IN %@", ["今天", "Today"])).firstMatch.frame; return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 110, dy: t.minY - 110)) }
+        for (i, wait) in [6, 0.7, 0.3].enumerated() {
+            if i == 0 { press("播放", "Play") } else { press("下一首", "Next"); if !has("暂停", "暫停", "Pause") { press("播放", "Play") } }
+            Thread.sleep(forTimeInterval: wait); window().tap(); Thread.sleep(forTimeInterval: 5); shot("98-window-\(i)", after: 0)
+            let on = has("暂停", "暫停", "Pause"), a = app.screenshot().pngRepresentation; Thread.sleep(forTimeInterval: 1.5)
+            if on { XCTAssertNotEqual(a, app.screenshot().pngRepresentation, "it says it plays, so something moves") } else { print("WORDS window", i, "stopped") }
+            press("播放", "Play"); Thread.sleep(forTimeInterval: 4)
+        }
+    }
+
+    /// Back from YouTube Music the list is offered from where it has got to; in the morning, today's list waits.
+    @MainActor func testBack() {
+        open(["-handed", env["HANDED"] ?? ""]); continueAfterFailure = true; shot("95-offer", after: 4)
+        press("从这首接着", "從這首接著", "Go on here"); shot("96-on", after: 5)
+        XCTAssert(has("暂停", "暫停", "Pause"), "it goes on here, from there")
+        app.terminate(); open(); shot("97-again", after: 4)
+    }
+
+    /// How long a press takes to sound: the engine's log has the times.
+    @MainActor func testStarts() {
+        open(); Thread.sleep(forTimeInterval: 4); press("播放", "Play"); Thread.sleep(forTimeInterval: 7)
+        for _ in 0 ..< 6 { press("下一首", "Next"); Thread.sleep(forTimeInterval: 5) }
+    }
+
     @MainActor func testWhich() {
         open(); Thread.sleep(forTimeInterval: 4); press("播放", "Play"); Thread.sleep(forTimeInterval: 6); line.tap(); Thread.sleep(forTimeInterval: 2)
         for b in app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["暂停", "播放", "Pause", "Play"])).allElementsBoundByIndex { print("WORDS", b.elementType.rawValue, b.label, b.frame, b.isHittable) }
-        press("暂停"); Thread.sleep(forTimeInterval: 1.5)
+        press("暂停", "暫停", "Pause"); Thread.sleep(forTimeInterval: 1.5)
         for b in app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["暂停", "播放", "Pause", "Play"])).allElementsBoundByIndex { print("WORDS then", b.elementType.rawValue, b.label, b.frame, b.isHittable) }
         shot("35-which")
     }
@@ -266,8 +345,6 @@ final class Walk: XCTestCase {
         say("account"); tab(0); at(0.5, 0.3).press(forDuration: 0.03, thenDragTo: at(0.5, 0.9), withVelocity: 2000, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 1)
         press("账号与播放", "帳戶與播放", "Account and playback"); shot("86-account", after: 1.5)
         app.terminate()
-        // nothing chosen yet: the first song asks what should play it
-        open(["-source", ""]); Thread.sleep(forTimeInterval: 3); press("播放", "Play"); shot("87-ask", after: 1.6)
         say("end")
     }
 }

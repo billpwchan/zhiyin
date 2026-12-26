@@ -103,7 +103,11 @@ struct Doings: View {
         Leads(song: song)
         ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.v)")!) { Label("分享", systemImage: "square.and.arrow.up") }
         Divider()
-        Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }.tint(.red)
+        if Shelf.shared.isHidden(song) {
+            Button { Bump.press(); Shelf.shared.hide(song, false) } label: { Label("放回来", systemImage: "arrow.uturn.backward") }
+        } else {
+            Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }.tint(.red)
+        }
     }
 }
 struct SongMenu: ViewModifier {
@@ -221,12 +225,14 @@ struct SongList: View {
     var all: [Song]?                         // the list a tap plays through, when only part of it shows
     var src = "pick"
     var still = false                        // another list each time, not one that changes: nothing slides
+    var alone = false                        // found by looking for one: the others are not what comes next
+    @Environment(\.home) private var home
 
     var body: some View {
         LazyVStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.element.v) { i, s in
                 SongRow(song: s, tag: kinds[s.v] == "new" ? "新" : kinds[s.v] == "again" ? "再听" : nil, number: numbered ? i + 1 : nil, mine: mine) {
-                    Player.shared.play(all ?? songs, at: (all ?? songs).firstIndex(of: s) ?? i, src: src)
+                    if alone { Player.shared.play(alone: s) } else { Player.shared.play(all ?? songs, at: (all ?? songs).firstIndex(of: s) ?? i, src: src, home: home) }
                 }.transition(.gone)
             }
         }.padding(.horizontal, 20).animation(still ? nil : Move.step, value: songs.count)
@@ -284,6 +290,7 @@ struct FaceTile: View {
 /// in a line at the top, with the play button beside it.
 struct Page<Head: View, Content: View>: View {
     let name: String
+    var home = ""                            // the name of its list for the player
     var pushed = false
     var cover = ""                           // what gives the page its light
     var tall: CGFloat = 0                    // how far down the head reaches: where the name goes out of sight
@@ -317,6 +324,7 @@ struct Page<Head: View, Content: View>: View {
         .overlay(alignment: .top) { if again != nil { PullArc(pull: pull).padding(.top, plan.safe.top + 14) } }
         .overlay(alignment: .top) { TopLine(name: name, pushed: pushed, shown: gone, songs: songs, src: src) }
         .onChange(of: way.again) { if !pushed { withAnimation(.easeOut(duration: 0.3)) { top.scrollTo(edge: .top) } } }
+        .environment(\.home, home)
         .bare()
     }
 }
@@ -383,19 +391,19 @@ struct TopLine: View {
     }
 }
 
-/// Plays a page, and is the pause button while it does.
+/// Plays a page, and is the pause button while that page's list is on. The same song on another page's list doesn't count.
 struct PlayDisc: View {
     let songs: [Song]
     var src = "station"
     var side: CGFloat = 60
-    var act: (() -> Void)?
+    @Environment(\.home) private var home
     private var player: Player { .shared }
     var body: some View {
-        let here = player.marked.map { m in songs.contains(m) && player.queue.count >= min(songs.count, 2) } ?? false, on = here && player.playing
+        let here = player.home == home && player.marked.map(songs.contains) == true, on = here && player.playing
         Button {
             guard !Pinch.busy else { return }
             Bump.press()
-            if here { player.toggle() } else if let act { act() } else { player.play(songs, src: src) }
+            if here { player.toggle() } else { player.play(songs, at: player.place(in: songs, of: home), src: src, home: home) }
         } label: {
             PlayGlyph(on: on, size: side * 0.44, waits: here && player.waits).foregroundStyle(Color.ground).frame(width: side, height: side).background(Color.paper, in: .circle)
         }
@@ -442,8 +450,8 @@ extension View {
 private struct AboveDock: ViewModifier {
     @Environment(\.plan) private var plan
     func body(content: Content) -> some View {
-        let d = plan.dock(song: Player.shared.current == nil ? 0 : 1, said: 0), window = Player.shared.needsWindow && Stage.shared.corner.y == 1
-        content.safeAreaPadding(.bottom, plan.size.height - d.minY - plan.safe.bottom + (window ? Plan.window + 10 : 0))
+        let d = plan.dock(song: Player.shared.current == nil ? 0 : 1, said: 0, window: Player.shared.needsWindow ? 1 : 0)
+        content.safeAreaPadding(.bottom, plan.size.height - d.minY - plan.safe.bottom)
     }
 }
 private struct Grows: ViewModifier {

@@ -68,6 +68,7 @@ struct MusicView: View {
     @State private var flat: [Song] = []
     @State private var wall = Wall()
     @State private var long: CGFloat = 0                // the page's length: it changes at once, the songs take their time
+    @State private var laid = 0                         // how often the songs have been laid out: only the last one may say how long the page is
     @State private var shift: CGFloat = 0               // what the page has jumped and the songs have not yet
     @State private var width: CGFloat = 0
     @State private var place = ScrollPosition(edge: .top)
@@ -81,6 +82,7 @@ struct MusicView: View {
     @Environment(Way.self) private var way
     @Environment(\.dynamicTypeSize) private var letters
     private var shelf: Shelf { .shared }
+    private var home: String { "music:\(tongue):\(order.rawValue)" }
     private static let glyphs: [Glyph] = [.grid1, .grid3, .grid5, .grid9]
     private static let tongues: [(String, LocalizedStringKey)] = [("", "全部"), ("cmn", "国语"), ("yue", "粤语"), ("ko", "韩语"), ("ja", "日语"), ("en", "英语"), ("instrumental", "纯音乐")]
 
@@ -104,6 +106,7 @@ struct MusicView: View {
         .gesture(Pinch { m, at in pinched(m, at) })
         .onChange(of: way.again) { if way.tab == .music { withAnimation(.easeOut(duration: 0.35)) { place.scrollTo(edge: .top) } } }
         .onChange(of: letters) { lay() }
+        .environment(\.home, home)
         .bare()
         .task(id: "\(shelf.version)#\(tongue)#\(order.rawValue)") { arrange() }
     }
@@ -119,7 +122,7 @@ struct MusicView: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 12) {
-                    Button { Bump.press(); Player.shared.play(Mix.ordered(flat), src: "station") } label: { GlyphView(.mix, 23, pen: 2).foregroundStyle(Color.ink).frame(width: 48, height: 48).background(Color.fill, in: .circle) }
+                    Button { Bump.press(); Player.shared.play(Mix.ordered(flat), src: "station", home: home) } label: { GlyphView(.mix, 23, pen: 2).foregroundStyle(Color.ink).frame(width: 48, height: 48).background(Color.fill, in: .circle) }
                         .buttonStyle(Press(scale: 0.9)).disabled(flat.isEmpty).accessibilityLabel(Text("随机"))
                     PlayDisc(songs: flat, side: 60)
                 }
@@ -157,7 +160,7 @@ struct MusicView: View {
 
     // MARK: the months
 
-    private func play(_ s: Song) { if !Pinch.busy { Player.shared.play(flat, at: flat.firstIndex(of: s) ?? 0) } }
+    private func play(_ s: Song) { if !Pinch.busy { Player.shared.play(flat, at: flat.firstIndex(of: s) ?? 0, home: home) } }
 
     private func arrange() {
         let songs = shelf.mine.filter { tongue.isEmpty || $0.g == tongue }
@@ -186,7 +189,8 @@ struct MusicView: View {
     }
     private func lay() {
         guard width > 0 else { return }
-        wall = made(density); long = wall.height
+        let now = made(density)
+        wall = now; long = now.height; laid += 1
         passed(look.y)
     }
 
@@ -231,9 +235,10 @@ struct MusicView: View {
         var to = look.y
         if look.y > look.head - look.tall / 2, let s = wall.near((at?.x ?? width / 2) - 20, y), let then = next.y(of: s.id) { to = within(look.y + then - s.y, next.height) }
         let jump = to - look.y
-        Move.still { long = max(long, next.height); shift = jump }
+        let n = laid + 1
+        Move.still { long = max(long, next.height); shift = jump; laid = n }
         if abs(jump) > 0.5 { go(to) }
-        withAnimation(.smooth(duration: 0.34)) { density = d; wall = next; shift = 0; give = 1 } completion: { long = wall.height }
+        withAnimation(.smooth(duration: 0.34)) { density = d; wall = next; shift = 0; give = 1 } completion: { if laid == n { long = next.height } }
     }
     private func pinched(_ m: CGFloat?, _ at: CGPoint) {
         guard let m else { spent = false; return withAnimation(.snappy(duration: 0.22)) { give = 1 } }
@@ -352,7 +357,7 @@ struct KindView: View {
     @State private var mixed: [Song] = []
     var body: some View {
         let shelf = Shelf.shared, own = shelf.own(in: lane.k), new = firsts(shelf.fresh(in: lane.k)), tall = min(plan.size.width, plan.size.height * 0.48), face = KindTile.face(lane)
-        Page(name: lane.n, pushed: true, cover: face?.c ?? "", tall: tall, songs: mixed) {
+        Page(name: lane.n, home: "kind:" + lane.k, pushed: true, cover: face?.c ?? "", tall: tall, songs: mixed) {
             Poster(cover: face?.c ?? "", tall: tall) {
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -365,7 +370,7 @@ struct KindView: View {
             }
         } content: {
             if !new.isEmpty {
-                Shelve(title: "你还没听过的") { ForEach(new) { s in SongCard(song: s, side: 148) { Player.shared.play(new, at: new.firstIndex(of: s) ?? 0) } } }.padding(.top, -10)
+                Shelve(title: "你还没听过的") { ForEach(new) { s in SongCard(song: s, side: 148) { Player.shared.play(new, at: new.firstIndex(of: s) ?? 0, home: "new:" + lane.k) } } }.padding(.top, -10)
             }
             Text("你的 \(own.count) 首").h2().padding(.horizontal, 20).padding(.top, 38).padding(.bottom, 6)
             SongList(songs: own, mine: true)

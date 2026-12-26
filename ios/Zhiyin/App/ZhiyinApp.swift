@@ -16,7 +16,7 @@ struct ZhiyinApp: App {
 /// "播放今天的歌单" for Siri, Spotlight, Shortcuts and the Action button.
 struct PlayToday: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "播放今天的歌单"
-    static let description = IntentDescription("从头播放知音今天排好的歌")
+    static let description = IntentDescription("播放知音今天排好的歌，上次听到哪就从哪接着")
     static let openAppWhenRun = true
 
     @MainActor func perform() async throws -> some IntentResult {

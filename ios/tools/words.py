@@ -8,16 +8,16 @@ HERE = Path(__file__).resolve().parent.parent
 # Simplified (the key) | Traditional | English; "a / b" in English is one / many of the first number
 TABLE = """
 播放今天的歌单 | 播放今天的歌單 | Play today’s songs
-从头播放知音今天排好的歌 | 從頭播放知音今天排好的歌 | Plays the list Zhiyin made for today, from the top
+播放知音今天排好的歌，上次听到哪就从哪接着 | 播放知音今天排好的歌，上次聽到哪就從哪接著 | Plays the list Zhiyin made for today, from where you left it
 今天的歌单 | 今天的歌單 | Today’s songs
 下一首放《%@》 | 下一首放《%@》 | “%@” plays next
-《%@》先不放了 | 《%@》先不放了 | “%@” won’t play for now
+《%@》三个月不放 | 《%@》三個月不放 | “%@” rests for three months
 《%@》不再推荐 | 《%@》不再推薦 | “%@” won’t be suggested again
 Apple Music 里没有《%@》，换下一首 | Apple Music 沒有《%@》，換下一首 | “%@” isn’t on Apple Music. On to the next one
 Apple Music 里没有这几首 | Apple Music 裡沒有這幾首 | Apple Music doesn’t have these songs
 没有连上 Apple Music，稍后再试 | 沒有連上 Apple Music，稍後再試 | Couldn’t reach Apple Music. Try again later
-没有连上 YouTube，换个网络再试 | 沒有連上 YouTube，換個網路再試 | Couldn’t reach YouTube. Try another network
-YouTube 现在不给你的网络放歌，换个网络再试 | YouTube 現在不讓你的網路放歌，換個網路再試 | YouTube isn’t playing songs on this network. Try another one
+没有连上 YouTube | 沒有連上 YouTube | Couldn’t reach YouTube
+YouTube 现在不给你的网络放歌 | YouTube 現在不讓你的網路放歌 | YouTube isn’t playing on this network
 《%@》在你那里放不了，换下一首 | 《%@》在你那裡放不了，換下一首 | “%@” can’t be played where you are. On to the next one
 YouTube 播放窗口 | YouTube 播放視窗 | YouTube player
 你喜欢 %lld 首 | 你喜歡 %lld 首 | You like %lld song / You like %lld songs
@@ -110,17 +110,27 @@ YouTube Music 里没有这位的歌手页 | YouTube Music 沒有這位的歌手�
 往年的这几天，你喜欢上的 | 往年的這幾天，你喜歡上的 | Liked this week in other years
 有一阵没听了 | 有一陣沒聽了 | It’s been a while
 你喜欢的歌手，今年的新歌 | 你喜歡的歌手，今年的新歌 | New this year from artists you like
-从这首起交给 YouTube Music | 從這首起交給 YouTube Music | Hands the list to YouTube Music from this song on
 单曲循环 | 單曲循環 | Repeat this song
-去 YouTube Music 放 | 到 YouTube Music 播放 | Play in YouTube Music
 后面的换了个顺序 | 後面的換了個順序 | New order for what comes next
-在知音里开一个视频窗口。离开知音或锁屏就停 | 在知音裡開一個影片視窗。離開知音或鎖屏就停 | In a video window here. Stops when you lock the phone or leave Zhiyin
+就在知音里放。锁屏或离开会停 | 就在知音裡放。鎖屏或離開會停 | Right here in Zhiyin. Stops when you lock the phone or leave
 就在知音里放，锁屏不停 | 就在知音裡放，鎖屏不停 | Right here, and on with the phone locked
 就在知音里放，锁屏不停，要有订阅 | 就在知音裡放，鎖屏不停，要有訂閱 | Right here, and on with the phone locked. Needs a subscription
-知音排歌，它来放。锁屏不停，要有 Premium | 知音排歌，它來放。鎖屏不停，要有 Premium | Zhiyin makes the list, it plays on with the phone locked. Needs Premium
-离开知音，YouTube 窗口就停 | 離開知音，YouTube 視窗就停 | The YouTube window stops when you leave
-锁屏也放 | 鎖屏也放 | Keep playing
-锁屏接着听 | 鎖屏接著聽 | Listen with phone locked
+按播放就打开它。锁屏不停，要有 Premium | 按播放就打開它。鎖屏不停，要有 Premium | Play opens that app. Goes on with the phone locked. Needs Premium
+锁屏接着听要 Premium | 鎖屏接著聽要 Premium | Locked playback needs Premium
+去 YouTube Music | 到 YouTube Music | YouTube Music
+去 YouTube Music 接着听 | 到 YouTube Music 接著聽 | Continue in YouTube Music
+锁屏也不停，要有 Premium | 鎖屏也不停，要有 Premium | Goes on with the phone locked. Needs Premium
+改在知音里放 | 改在知音裡放 | Play in Zhiyin instead
+换一种放 | 換一種放 | Other ways
+在 YouTube Music 里放 | 在 YouTube Music 播放 | Play in YouTube Music
+YouTube Music 大概放到《%@》 | YouTube Music 大概放到《%@》 | YouTube Music is about at “%@”
+从这首接着 | 從這首接著 | Go on here
+这张放完了，接着放你喜欢的 | 這張放完了，接著放你喜歡的 | That was the list. On with songs you like
+没有网络，连上就接着放 | 沒有網路，連上就接著放 | No network. It goes on when there is one
+没有连上，歌词连上就来 | 沒有連上，歌詞連上就來 | No connection. The lyrics come when there is one
+放回来 | 放回來 | Bring it back
+打开 | 打開 | Open
+%lld 首，听到第 %lld 首 | %1$lld 首，聽到第 %2$lld 首 | %1$lld songs, you’re at %2$lld
 %lld 首，%@，%lld 首新的 | %1$lld 首，%2$@，%3$lld 首新的 | %1$lld songs, %2$@, %3$lld new
 """
 INFO = {"CFBundleDisplayName": ("知音", "知音", "Zhiyin"),

@@ -13,13 +13,13 @@ struct RootView: View {
         }
         .environment(way).buttonStyle(Press())
         .animation(.easeOut(duration: 0.25), value: shelf.stage == .signedOut)
-        .onAppear { if !shelf.today.isEmpty { player.ready(shelf.today) } }
-        .task { await shelf.open(); player.ready(shelf.today); try? await Task.sleep(for: .seconds(0.6)); player.warm() }
+        .onAppear { if !shelf.today.isEmpty { player.ready(shelf.today, day: shelf.date) } }
+        .task { await shelf.open(); player.ready(shelf.today, day: shelf.date); try? await Task.sleep(for: .seconds(0.6)); player.warm() }
         .onChange(of: shelf.stage) {
-            if shelf.stage == .ready { player.ready(shelf.today) }
+            if shelf.stage == .ready { player.ready(shelf.today, day: shelf.date) }
             if shelf.stage == .signedOut { way.paths = [:]; way.face = [:]; way.tab = .today; way.settings = false; Asks.shared.clear() }     // nothing of theirs for the next one
         }
-        .onChange(of: shelf.date) { player.ready(shelf.today) }
+        .onChange(of: shelf.date) { player.ready(shelf.today, day: shelf.date) }
         .onChange(of: phase) { if phase == .active { Task { await shelf.refresh() } } }
     }
 
@@ -98,4 +98,5 @@ private struct Behind: ViewModifier, Animatable {
 extension EnvironmentValues {
     @Entry var plan = Plan(size: CGSize(width: 402, height: 874), safe: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0))
     @Entry var pictures: Namespace.ID?
+    @Entry var home = ""                     // the page's name for the player: whose list is on
 }

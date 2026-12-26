@@ -25,11 +25,25 @@ enum Event: Equatable {
     case missing                // not in this catalogue
 }
 
+/// What plays the songs. Zhiyin plays them itself unless somebody says otherwise: a press makes a sound here, and nobody
+/// is sent to another app who didn't ask to be.
 enum Source: String, CaseIterable, Identifiable {
-    case apple, youtube
+    case youtube                // YouTube Music's songs in YouTube's own window, on this screen
+    case apple
     case music                  // YouTube Music's own app: this one makes the list, that one plays it, also with the screen locked
     var id: String { rawValue }
-    var name: String { self == .apple ? "Apple Music" : self == .music ? "YouTube Music" : "YouTube" }
+    var name: String { self == .apple ? "Apple Music" : self == .music ? "YouTube Music App" : "YouTube Music" }
+
+    static var kept: Source {
+        get {
+            let d = UserDefaults.standard
+            if let s = d.string(forKey: "plays").flatMap(Source.init) { return s }
+            // the first builds asked before the first song, and naming YouTube Music there meant being sent away at every press:
+            // that answer no longer counts. Apple Music played here, and stays
+            return d.string(forKey: "source") == "apple" ? .apple : .youtube
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "plays") }
+    }
 }
 
 /// A list handed to YouTube Music: YouTube makes a passing list of any songs named in a link, and its music app opens it.

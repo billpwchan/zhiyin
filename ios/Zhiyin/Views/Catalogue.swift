@@ -14,7 +14,7 @@ struct ArtistView: View {
     var body: some View {
         let own = shelf.own(by: page?.id ?? id ?? "", page?.name ?? name), title = page?.name ?? name, tall = min(plan.size.width, plan.size.height * 0.48)
         let face = page?.thumb ?? way.face[.artist(id: id, name: name)] ?? own.first?.c ?? ""
-        Page(name: title, pushed: true, cover: face, tall: tall, songs: own + more) {
+        Page(name: title, home: "artist:" + (id ?? name), pushed: true, cover: face, tall: tall, songs: own + more) {
             Poster(cover: face, tall: tall) {
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -86,7 +86,7 @@ struct AlbumView: View {
 
     var body: some View {
         let side = min(plan.size.width - 120, plan.size.height * 0.34), title = page?.title ?? name, face = way.face[.album(id: id, name: name)] ?? songs.first?.c ?? ""
-        Page(name: title, pushed: true, cover: face, tall: plan.safe.top + side + 110, songs: songs) {
+        Page(name: title, home: "album:" + id, pushed: true, cover: face, tall: plan.safe.top + side + 110, songs: songs) {
             VStack(alignment: .leading, spacing: 0) {
                 Cover(face, side, corner: 8).shadow(color: .black.opacity(0.45), radius: 26, y: 14).frame(maxWidth: .infinity).padding(.top, plan.safe.top + 26).padding(.bottom, 26)
                 HStack(alignment: .bottom, spacing: 12) {

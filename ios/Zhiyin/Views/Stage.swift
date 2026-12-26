@@ -13,10 +13,8 @@ final class Stage {
     var slide: CGFloat = 0                   // the line in the dock pushed aside
     var room = CGRect.zero                   // where the sleeve stands in the open player
     var spot = CGRect.zero                   // and beside the words
-    var corner = UnitPoint.bottomTrailing    // where YouTube's window waits while a page is read
-    var carry = CGSize.zero                  // that window in the hand
     var keys: CGFloat = 0                    // the keyboard
-    var quiet = false                        // the words have the screen to themselves
+    var quiet = false                        // nobody has touched anything: the song has the screen to itself
     var touched = 0
 
     @ObservationIgnored var live: CGFloat = 0            // p as it is drawn this very frame
@@ -32,6 +30,8 @@ final class Stage {
         quiet = false; touched += 1
         withAnimation(Move.stage) { face = f }
     }
+    /// A hand on the player: what had left the screen comes back.
+    func wake() { touched += 1; if quiet { quiet = false } }
     func go(_ open: Bool) {
         guard p != (open ? 1 : 0) else { return }
         withAnimation(Move.stage) { p = open ? 1 : 0 }
@@ -42,26 +42,30 @@ final class Stage {
         player.isOpen = open
     }
 
-    enum Place { case dock, sleeve, page }
+    enum Place { case dock, sleeve, page
+        case card                            // the line in the dock while it is tall: thumbs scroll the page from down there, so up and down does nothing
+    }
 
     /// One finger: up and down is the player itself, sideways is the song before or after.
     fileprivate func hand(_ place: Place) -> some Gesture {
         DragGesture(minimumDistance: 9, coordinateSpace: .global).onChanged { [self] g in
             if axis == nil {
+                wake()
                 axis = abs(g.translation.width) > abs(g.translation.height) ? .horizontal : .vertical
                 from = (live, g.translation)
             }
             let x = g.translation.width - from.t.width, y = g.translation.height - from.t.height
             if axis == .vertical {
-                Move.held { p = min(1, max(0, from.p - y / travel)) }
+                if place != .card { Move.held { p = min(1, max(0, from.p - y / travel)) } }
             } else if place != .page {
                 let end = x > 0 ? player.index == 0 : player.upcoming.isEmpty, go = end ? x * 0.22 : x
-                Move.held { if place == .dock { slide = go } else { swipe = go } }
+                Move.held { if place.low { slide = go } else { swipe = go } }
             }
         }.onEnded { [self] g in
             let went = g.velocity, was = axis
             axis = nil
             if was == .vertical {
+                if place == .card { return }
                 let aim = live - went.height / travel * 0.2
                 settle(aim > (from.p > 0.5 ? 0.7 : 0.25), from.p)
             } else if place != .page { turn(place, went.width) }
@@ -77,8 +81,8 @@ final class Stage {
     }
 
     private func turn(_ place: Place, _ speed: CGFloat) {
-        let far = place == .dock ? slide : swipe, step = width, aim = far + speed * 0.18
-        let on = aim < 0, enough = abs(aim) > (place == .dock ? 90 : step * 0.4) && (far < 0) == on
+        let far = place.low ? slide : swipe, step = width, aim = far + speed * 0.18
+        let on = aim < 0, enough = abs(aim) > (place.low ? 90 : step * 0.4) && (far < 0) == on
         guard enough, on ? !player.upcoming.isEmpty : player.index > 0 else {
             return withAnimation(Move.step) { slide = 0; swipe = 0 }
         }
@@ -86,7 +90,7 @@ final class Stage {
         // the next song starts now; what is on the screen goes on from where the finger left it
         turning = true
         if on { player.next() } else { player.jump(to: player.index - 1) }
-        Move.still { if place == .dock { slide += on ? step : -step } else { swipe += on ? step : -step } }
+        Move.still { if place.low { slide += on ? step : -step } else { swipe += on ? step : -step } }
         Task { @MainActor in withAnimation(Move.step) { slide = 0; swipe = 0 }; turning = false }
     }
 
@@ -96,18 +100,9 @@ final class Stage {
         Move.still { if p > 0.5 { if face == .sleeve { swipe = CGFloat(n) * width } } else { slide = CGFloat(n) * width } }
         Task { @MainActor in withAnimation(Move.step) { swipe = 0; slide = 0 } }
     }
-
-    /// YouTube's window goes to whichever corner it is thrown at.
-    func toss(_ size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { [self] g in Move.held { carry = g.translation } }
-            .onEnded { [self] g in
-                let to = g.predictedEndTranslation
-                let x = (corner.x == 1 ? size.width - 112 : 112) + to.width, y = (corner.y == 1 ? size.height * 0.68 : size.height * 0.2) + to.height
-                withAnimation(Move.step) { corner = UnitPoint(x: x > size.width / 2 ? 1 : 0, y: y > size.height * 0.45 ? 1 : 0); carry = .zero }
-                Bump.land()
-            }
-    }
 }
+
+extension Stage.Place { fileprivate var low: Bool { self == .dock || self == .card } }
 
 extension View {
     /// This part of the player can be taken hold of. `beside`: what lies under it hears the finger too.
@@ -127,19 +122,19 @@ private struct Handle: ViewModifier {
 
 /// Where the pieces stand on this screen.
 struct Plan {
-    static let row: CGFloat = 60, tabs: CGFloat = 52, said: CGFloat = 46, window: CGFloat = 200     // YouTube asks for two hundred points, with nothing over them
+    static let row: CGFloat = 60, tabs: CGFloat = 52, said: CGFloat = 46
+    /// YouTube asks for two hundred points, with nothing over them. While a song sounds its window stands in the dock, which grows to hold it: over a page it would lie on somebody's songs.
+    static let window: CGFloat = 200, card: CGFloat = 220
     let size: CGSize, safe: EdgeInsets
     var edge: CGFloat { safe.bottom > 0 ? 12 : 8 }
     var foot: CGFloat { safe.bottom > 0 ? safe.bottom - 12 : 8 }
     var screen: CGFloat { safe.bottom > 0 ? 55 : 0 }         // the glass's own corners
     var whole: CGRect { CGRect(origin: .zero, size: size) }
 
-    func dock(song: CGFloat, said: CGFloat) -> CGRect {
-        let h = Self.tabs + Self.row * song + Self.said * said
+    func dock(song: CGFloat, said: CGFloat, window q: CGFloat) -> CGRect {
+        let h = Self.tabs + (Self.row + (Self.card - Self.row) * q) * song + Self.said * said
         return CGRect(x: edge, y: size.height - foot - h, width: size.width - edge * 2, height: h)
     }
-    func float(_ corner: UnitPoint, above y: CGFloat, keys: CGFloat, carry: CGSize) -> CGRect {
-        let low = min(y, keys > 0 ? size.height - keys : y) - 10 - Self.window, high = safe.top + 4
-        return CGRect(x: (corner.x == 1 ? size.width - edge - Self.window : edge) + carry.width, y: (corner.y == 1 ? low : high) + carry.height, width: Self.window, height: Self.window)
-    }
+    /// While somebody types the dock is away, and the window stands over the keyboard.
+    func float(keys: CGFloat) -> CGRect { CGRect(x: size.width - edge - Self.window, y: size.height - keys - 10 - Self.window, width: Self.window, height: Self.window) }
 }

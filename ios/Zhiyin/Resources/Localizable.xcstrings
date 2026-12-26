@@ -19,19 +19,19 @@
     }
    }
   },
-  "从头播放知音今天排好的歌": {
+  "播放知音今天排好的歌，上次听到哪就从哪接着": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "從頭播放知音今天排好的歌"
+      "value": "播放知音今天排好的歌，上次聽到哪就從哪接著"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Plays the list Zhiyin made for today, from the top"
+      "value": "Plays the list Zhiyin made for today, from where you left it"
      }
     }
    }
@@ -70,19 +70,19 @@
     }
    }
   },
-  "《%@》先不放了": {
+  "《%@》三个月不放": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "《%@》先不放了"
+      "value": "《%@》三個月不放"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "“%@” won’t play for now"
+      "value": "“%@” rests for three months"
      }
     }
    }
@@ -155,36 +155,36 @@
     }
    }
   },
-  "没有连上 YouTube，换个网络再试": {
+  "没有连上 YouTube": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "沒有連上 YouTube，換個網路再試"
+      "value": "沒有連上 YouTube"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Couldn’t reach YouTube. Try another network"
+      "value": "Couldn’t reach YouTube"
      }
     }
    }
   },
-  "YouTube 现在不给你的网络放歌，换个网络再试": {
+  "YouTube 现在不给你的网络放歌": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "YouTube 現在不讓你的網路放歌，換個網路再試"
+      "value": "YouTube 現在不讓你的網路放歌"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "YouTube isn’t playing songs on this network. Try another one"
+      "value": "YouTube isn’t playing on this network"
      }
     }
    }
@@ -1801,23 +1801,6 @@
     }
    }
   },
-  "从这首起交给 YouTube Music": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "從這首起交給 YouTube Music"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Hands the list to YouTube Music from this song on"
-     }
-    }
-   }
-  },
   "单曲循环": {
    "extractionState": "manual",
    "localizations": {
@@ -1831,23 +1814,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Repeat this song"
-     }
-    }
-   }
-  },
-  "去 YouTube Music 放": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "到 YouTube Music 播放"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Play in YouTube Music"
      }
     }
    }
@@ -1869,19 +1835,19 @@
     }
    }
   },
-  "在知音里开一个视频窗口。离开知音或锁屏就停": {
+  "就在知音里放。锁屏或离开会停": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "在知音裡開一個影片視窗。離開知音或鎖屏就停"
+      "value": "就在知音裡放。鎖屏或離開會停"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "In a video window here. Stops when you lock the phone or leave Zhiyin"
+      "value": "Right here in Zhiyin. Stops when you lock the phone or leave"
      }
     }
    }
@@ -1920,70 +1886,274 @@
     }
    }
   },
-  "知音排歌，它来放。锁屏不停，要有 Premium": {
+  "按播放就打开它。锁屏不停，要有 Premium": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "知音排歌，它來放。鎖屏不停，要有 Premium"
+      "value": "按播放就打開它。鎖屏不停，要有 Premium"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Zhiyin makes the list, it plays on with the phone locked. Needs Premium"
+      "value": "Play opens that app. Goes on with the phone locked. Needs Premium"
      }
     }
    }
   },
-  "离开知音，YouTube 窗口就停": {
+  "锁屏接着听要 Premium": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "離開知音，YouTube 視窗就停"
+      "value": "鎖屏接著聽要 Premium"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The YouTube window stops when you leave"
+      "value": "Locked playback needs Premium"
      }
     }
    }
   },
-  "锁屏也放": {
+  "去 YouTube Music": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "鎖屏也放"
+      "value": "到 YouTube Music"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Keep playing"
+      "value": "YouTube Music"
      }
     }
    }
   },
-  "锁屏接着听": {
+  "去 YouTube Music 接着听": {
    "extractionState": "manual",
    "localizations": {
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "鎖屏接著聽"
+      "value": "到 YouTube Music 接著聽"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Listen with phone locked"
+      "value": "Continue in YouTube Music"
+     }
+    }
+   }
+  },
+  "锁屏也不停，要有 Premium": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "鎖屏也不停，要有 Premium"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Goes on with the phone locked. Needs Premium"
+     }
+    }
+   }
+  },
+  "改在知音里放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "改在知音裡放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play in Zhiyin instead"
+     }
+    }
+   }
+  },
+  "换一种放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "換一種放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Other ways"
+     }
+    }
+   }
+  },
+  "在 YouTube Music 里放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在 YouTube Music 播放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play in YouTube Music"
+     }
+    }
+   }
+  },
+  "YouTube Music 大概放到《%@》": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube Music 大概放到《%@》"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "YouTube Music is about at “%@”"
+     }
+    }
+   }
+  },
+  "从这首接着": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "從這首接著"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Go on here"
+     }
+    }
+   }
+  },
+  "这张放完了，接着放你喜欢的": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "這張放完了，接著放你喜歡的"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "That was the list. On with songs you like"
+     }
+    }
+   }
+  },
+  "没有网络，连上就接着放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有網路，連上就接著放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No network. It goes on when there is one"
+     }
+    }
+   }
+  },
+  "没有连上，歌词连上就来": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "沒有連上，歌詞連上就來"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No connection. The lyrics come when there is one"
+     }
+    }
+   }
+  },
+  "放回来": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "放回來"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bring it back"
+     }
+    }
+   }
+  },
+  "打开": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "打開"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Open"
+     }
+    }
+   }
+  },
+  "%lld 首，听到第 %lld 首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%1$lld 首，聽到第 %2$lld 首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%1$lld songs, you’re at %2$lld"
      }
     }
    }

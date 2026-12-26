@@ -4,6 +4,7 @@ import SwiftUI
 /// The song playing, on the whole screen. Its sleeve lights the room; the words, or what comes next, take the room when asked.
 struct NowView: View {
     let plan: Plan
+    private static let alone = UserDefaults.standard.object(forKey: "zy.alone") as? Double ?? Double(UserDefaults.standard.string(forKey: "zy.alone") ?? "") ?? 30
     private var stage: Stage { .shared }
     private var player: Player { .shared }
     @State private var foot: CGFloat = 290
@@ -28,9 +29,9 @@ struct NowView: View {
                         ZStack { if stage.face == .words { WordsView().transition(.turn) } else { QueueView().transition(.turn) } }.frame(maxHeight: .infinity).transition(.turn)
                     }
                 }
-                .padding(.top, plan.safe.top).padding(.bottom, stage.quiet ? plan.safe.bottom : foot)
+                .padding(.top, plan.safe.top).padding(.bottom, stage.quiet && !sleeve ? plan.safe.bottom : foot)
                 VStack(spacing: 0) {
-                    Seek().padding(.horizontal, 24).padding(.top, 6)
+                    Seek().padding(.horizontal, 24).padding(.top, 6).opacity(player.source == .music ? 0 : 1).allowsHitTesting(player.source != .music).accessibilityHidden(player.source == .music)
                     Controls(song: s).padding(.horizontal, 12)
                     Feet().padding(.horizontal, 16).padding(.top, 8).padding(.bottom, max(8, plan.safe.bottom - 8))
                 }
@@ -39,7 +40,17 @@ struct NowView: View {
             }
             .animation(Move.stage, value: stage.quiet)
             .overlay(alignment: .top) { Note().padding(.top, plan.safe.top + 4) }
-            .background { Glow(moving: player.isOpen) }
+            .background { Glow(moving: player.isOpen).overlay { Color.black.opacity(stage.quiet && sleeve ? 0.6 : 0).ignoresSafeArea().animation(.easeInOut(duration: 1.2), value: stage.quiet) } }
+            .simultaneousGesture(TapGesture().onEnded { stage.wake() })
+            // the song sounds as long as the screen is on, so the screen may stay on for hours: left alone it goes down to the sleeve and
+            // the line being sung, easy on the eyes and on the battery
+            .task(id: "\(stage.touched)#\(player.sounding)#\(sleeve)#\(player.isOpen)") {
+                guard sleeve else { return }
+                guard player.sounding, player.isOpen, !UIAccessibility.isVoiceOverRunning else { stage.quiet = false; return }
+                try? await Task.sleep(for: .seconds(Self.alone))
+                if !Task.isCancelled { stage.quiet = true }
+            }
+            .persistentSystemOverlays(stage.quiet ? .hidden : .automatic)
             .coordinateSpace(.named("now"))
         }
     }
@@ -53,8 +64,8 @@ private struct Note: View {
             if let n = shown {
                 ZStack {
                     HStack(spacing: 14) {
-                        Text(n.text).font(.zy(14.5)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
-                        if let undo = n.undo { Button { Bump.press(); undo(); shown = nil } label: { Text(n.label).font(.zy(14.5, .semibold)).foregroundStyle(Color.amber).frame(height: 44) } }
+                        Text(n.text).font(.zy(14)).lineSpacing(-1).foregroundStyle(Color.ink).lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.9)
+                        if let undo = n.undo { Button { Bump.press(); undo(); shown = nil } label: { Text(n.label).font(.zy(14, .semibold)).foregroundStyle(Color.amber).lineLimit(1).fixedSize().frame(height: 44) } }
                     }.id(n.id).transition(.turn)
                 }
                 .padding(.horizontal, 18).frame(height: 46).background(Color(white: 0.09), in: .capsule).padding(.horizontal, 20)
@@ -66,7 +77,7 @@ private struct Note: View {
             guard Player.shared.isOpen || n == nil else { return }
             shown = n
             guard let n else { return }
-            Task { try? await Task.sleep(for: .seconds(n.undo == nil ? 3 : 6)); if shown == n { shown = nil } }
+            Task { try? await Task.sleep(for: .seconds(n.stays)); if shown == n { shown = nil } }
         }
     }
 }
@@ -87,7 +98,7 @@ private struct Titles: View {
                         Credits(song: song, size: 16.5)
                     }.id(song.v).transition(.turn)
                 }.frame(maxWidth: .infinity, alignment: .leading).animation(Move.quick, value: song.v)
-                More(song: song).padding(.trailing, -10)
+                More(song: song).padding(.trailing, -10).opacity(stage.quiet ? 0 : 1)
             }
             Group {
                 if let why { Text(why).lineLimit(2).lineSpacing(2) } else {
@@ -196,6 +207,20 @@ struct Controls: View {
         HStack(spacing: 0) {
             Button { Bump.press(); player.refuse() } label: { GlyphView(.no, 25, pen: 2).foregroundStyle(Color.ink2).frame(width: 56, height: 64) }.accessibilityLabel(Text("不想听这首"))
             Spacer(minLength: 0)
+            if player.source == .music { out } else { transport }
+            Spacer(minLength: 0)
+            Heart(song: song, size: 27).frame(width: 56, height: 64)
+        }.foregroundStyle(Color.ink).buttonStyle(Press(scale: 0.86))
+    }
+    /// The other app plays: there is one thing to press here, and it says so.
+    private var out: some View {
+        Button { Bump.press(); player.handOver() } label: {
+            HStack(spacing: 9) { Text("在 YouTube Music 里放").font(.zy(16, .semibold)).lineLimit(1).minimumScaleFactor(0.8); GlyphView(.out, 18, pen: 2.4) }
+                .foregroundStyle(Color.ground).opacity(player.handing ? 0.5 : 1).padding(.horizontal, 22).frame(height: 56).background(Color.paper, in: .capsule).frame(height: 72)
+        }.buttonStyle(Press())
+    }
+    private var transport: some View {
+        HStack(spacing: 0) {
             Button { Bump.press(); player.previous() } label: { GlyphView(.prev, 31).frame(width: 60, height: 64) }.accessibilityLabel(Text("上一首"))
             Spacer(minLength: 0)
             Button { Bump.press(); player.toggle() } label: {
@@ -203,9 +228,7 @@ struct Controls: View {
             }.accessibilityLabel(player.playing ? Text("暂停") : Text("播放"))
             Spacer(minLength: 0)
             Button { Bump.press(); player.next() } label: { GlyphView(.next, 31).frame(width: 60, height: 64) }.accessibilityLabel(Text("下一首"))
-            Spacer(minLength: 0)
-            Heart(song: song, size: 27).frame(width: 56, height: 64)
-        }.foregroundStyle(Color.ink).buttonStyle(Press(scale: 0.86))
+        }
     }
 }
 
@@ -217,10 +240,12 @@ private struct Feet: View {
             foot(.words, .words, "歌词")
             Spacer()
             if player.source == .apple { Route().frame(width: 48, height: 48).accessibilityLabel(Text("播放到别的设备")) } else {
-                Button { Bump.press(); player.handOver() } label: {
-                    HStack(spacing: 7) { Text(player.source == .music ? "去 YouTube Music 放" : "锁屏接着听").font(.zy(14, .medium)); GlyphView(.out, 15, pen: 2) }
+                // the one way out of here says where it goes; whoever has made it the rule gets the way back instead
+                let away = player.source == .music
+                Button { Bump.press(); if away { player.here() } else { player.handOver() } } label: {
+                    HStack(spacing: 7) { Text(away ? "改在知音里放" : "去 YouTube Music 接着听").font(.zy(14, .medium)).lineLimit(1).minimumScaleFactor(0.8); if !away { GlyphView(.out, 15, pen: 2) } }
                         .foregroundStyle(Color.ink).opacity(player.handing ? 0.4 : 1).padding(.horizontal, 16).frame(height: 36).background(.white.opacity(0.13), in: .capsule).frame(height: 48)
-                }.buttonStyle(Press()).accessibilityHint(Text("从这首起交给 YouTube Music"))
+                }.buttonStyle(Press()).accessibilityHint(away ? Text(verbatim: "") : Text("锁屏也不停，要有 Premium"))
             }
             Spacer()
             foot(.queue, .list, "接下来")
@@ -297,6 +322,7 @@ struct WordsView: View {
                         .animation(Move.step, value: at)
                     }
                     if player.words != nil, lines.isEmpty { Text("这首没有找到歌词").font(.zy(16)).foregroundStyle(Color.ink3).padding(24) }
+                    if player.missed { Text("没有连上，歌词连上就来").font(.zy(16)).foregroundStyle(Color.ink3).padding(24) }
                 }.padding(.top, 30).padding(.bottom, 180)
             }
             .scrollIndicators(.hidden)

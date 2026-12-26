@@ -1,4 +1,5 @@
 import AuthenticationServices
+import SafariServices
 import SwiftUI
 
 /// The first page: a wall of sleeves moving past, and one thing to press.
@@ -71,7 +72,7 @@ struct WelcomeView: View {
     }
 }
 
-/// What plays the songs. Asked once, before the first song sounds, and open to change from the player and the account page.
+/// What plays the songs. Nobody is asked: it is here for whoever wants another way than the one that works at once.
 struct SourceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tall: CGFloat = 420
@@ -96,9 +97,9 @@ struct Sources: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            option(.music, "知音排歌，它来放。锁屏不停，要有 Premium")
+            option(.youtube, "就在知音里放。锁屏或离开会停")
             option(.apple, apple)
-            option(.youtube, "在知音里开一个视频窗口。离开知音或锁屏就停")
+            option(.music, "按播放就打开它。锁屏不停，要有 Premium")
         }
         .task { door = await AppleMusic.door() }
     }
@@ -112,7 +113,7 @@ struct Sources: View {
         }
     }
     private func option(_ s: Source, _ about: LocalizedStringKey) -> some View {
-        let on = player.source == s && player.decided, shut = s == .apple && (door == .noSubscription || door == .refused)
+        let on = player.source == s, shut = s == .apple && (door == .noSubscription || door == .refused)
         return Button {
             Bump.step()
             if s == .apple, door == .noSubscription { UIApplication.shared.open(URL(string: "https://music.apple.com/subscribe")!); return }
@@ -143,6 +144,7 @@ struct Sources: View {
 
 struct SettingsView: View {
     @State private var leaving = false
+    @State private var reading = false
     @Environment(\.dismiss) private var dismiss
     private var player: Player { .shared }
 
@@ -155,7 +157,8 @@ struct SettingsView: View {
                 Text("账号").h2().padding(.top, 30).padding(.bottom, 6)
                 line("在网站上管理账号") { UIApplication.shared.open(Server.shared.origin) }
                 line("语言") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
-                line("隐私") { UIApplication.shared.open(Server.shared.origin.appending(path: "privacy")) }
+                line("隐私", away: false) { reading = true }
+                    .sheet(isPresented: $reading) { Reader(url: Server.shared.origin.appending(path: "privacy")).ignoresSafeArea() }
                 Button { leaving = true } label: { Text("退出登录").font(.zy(17)).foregroundStyle(Color.heart).frame(maxWidth: .infinity, alignment: .leading).frame(height: 54).contentShape(.rect) }
                     .confirmationDialog("退出后，这台手机上的曲库会删掉", isPresented: $leaving, titleVisibility: .visible) {
                         Button("退出登录", role: .destructive) { dismiss(); if player.playing { player.toggle() }; Shelf.shared.forget() }
@@ -164,7 +167,14 @@ struct SettingsView: View {
         }
         .buttonStyle(Press(scale: 0.985)).scrollIndicators(.hidden).presentationBackground(Color(white: 0.085)).presentationDragIndicator(.visible)
     }
-    private func line(_ name: LocalizedStringKey, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { HStack { Text(name).font(.zy(17)).foregroundStyle(Color.ink); Spacer(); GlyphView(.out, 17).foregroundStyle(Color.ink3) }.frame(height: 54).contentShape(.rect) }.buttonStyle(Press(scale: 0.985))
+    private func line(_ name: LocalizedStringKey, away: Bool = true, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { HStack { Text(name).font(.zy(17)).foregroundStyle(Color.ink); Spacer(); if away { GlyphView(.out, 17).foregroundStyle(Color.ink3) } }.frame(height: 54).contentShape(.rect) }.buttonStyle(Press(scale: 0.985))
     }
+}
+
+/// A page of the site to read, without leaving.
+private struct Reader: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+    func updateUIViewController(_ c: SFSafariViewController, context: Context) {}
 }
