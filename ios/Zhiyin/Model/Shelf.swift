@@ -20,13 +20,22 @@ final class Shelf {
 
     enum Stage: Equatable { case empty, loading, ready, signedOut, failed }
 
-    /// What they changed here, over what the server said, until the server says the same.
-    private struct Word { let on: Bool, at: Date }
-    private var likes: [String: Word] = [:]
-    private var hides: [String: Word] = [:]
+    /// What they changed here, over what the server said. It holds until the server has been told and then asked: an answer
+    /// from before that knows nothing of it. Kept on disk, because the copy of the library there may be older.
+    private struct Word: Codable { let on: Bool; var sent: Date? }
+    private var likes: [String: Word] = Shelf.saved("likes")
+    private var hides: [String: Word] = Shelf.saved("hides")
+    private static func saved<T: Decodable>(_ k: String) -> [String: T] {
+        UserDefaults.standard.data(forKey: k).flatMap { try? JSONDecoder().decode([String: T].self, from: $0) } ?? [:]
+    }
+    private func save() {
+        for (k, w) in ["likes": likes, "hides": hides] { UserDefaults.standard.set(try? JSONEncoder().encode(w), forKey: k) }
+        UserDefaults.standard.set(try? JSONEncoder().encode(waiting), forKey: "waiting")
+    }
     private var no: Set<String> = []            // what the server keeps out
     private var byKey: [String: Song] = [:]
     private var fetched = Date.distantPast
+    private var reading: Server.Pass?           // for whom the library is being read right now
     private let file = URL.applicationSupportDirectory.appending(path: "home.json")
 
     // MARK: reading
@@ -35,12 +44,11 @@ final class Shelf {
         guard Server.shared.pass != nil else { stage = .signedOut; return }
         if stage == .empty || stage == .signedOut {
             stage = .loading
-            recall()
             let file = file
-            if let h = await Task.detached(operation: { () -> Home? in
-                guard let d = try? Data(contentsOf: file) else { return nil }
-                return try? JSONDecoder().decode(Home.self, from: d)
-            }).value { take(h); stage = .ready }
+            if let (h, asked) = await Task.detached(operation: { () -> (Home, Date)? in
+                guard let d = try? Data(contentsOf: file), let h = try? JSONDecoder().decode(Home.self, from: d) else { return nil }
+                return (h, (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast)
+            }).value, stage == .loading { take(h, asked: asked); stage = .ready }
         }
         await refresh()
     }
@@ -48,18 +56,22 @@ final class Shelf {
     func refresh(force: Bool = false) async {
         let stale = Date.now.timeIntervalSince(fetched) > 900 || date != Day.string(.now)
         guard force || stale else { return await send() }
-        let asker = Server.shared.pass
+        let asker = Server.shared.pass, asked = Date.now
+        guard let asker, reading != asker else { return }       // one at a time
+        reading = asker
+        defer { if reading == asker { reading = nil } }
         do {
             let d = try await Server.shared.data(URLRequest(url: Server.shared.origin.appending(path: "api/home")))
             let h = try await Task.detached { try JSONDecoder().decode(Home.self, from: d) }.value
             guard Server.shared.pass == asker else { return }       // they signed out meanwhile
             fetched = .now
-            take(h)
+            take(h, asked: asked)
             stage = .ready
             let file = file
             await Task.detached {
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? d.write(to: file, options: .atomic)
+                try? FileManager.default.setAttributes([.modificationDate: asked], ofItemAtPath: file.path)
             }.value
             if Server.shared.pass != asker { try? FileManager.default.removeItem(at: file) }
         } catch Trouble.signedOut {
@@ -72,7 +84,8 @@ final class Shelf {
         await send()
     }
 
-    func take(_ h: Home) {
+    /// The server's answer to a question asked at a certain time.
+    func take(_ h: Home, asked: Date = .now) {
         var by: [String: Song] = [:], keys: [String: Song] = [:], own: [Song] = [], count: [String: Int] = [:]
         for s in h.songs {
             by[s.v] = s
@@ -97,10 +110,9 @@ final class Shelf {
         date = h.date
         playlist = h.pid
         no = Set(h.no)
-        // the server agrees, or it has had ten minutes and still doesn't
-        let old = Date.now.addingTimeInterval(-600)
-        likes = likes.filter { v, w in waiting["like:" + v] != nil || w.on != theirs(songs[v]) && w.at > old }
-        hides = hides.filter { v, w in waiting["hide:" + v] != nil || w.on != no.contains(v) && w.at > old }
+        likes = likes.filter { asked < $1.sent ?? .distantFuture }
+        hides = hides.filter { asked < $1.sent ?? .distantFuture }
+        save()
         for (v, w) in likes { place(v, w.on) }
         version += 1
     }
@@ -112,7 +124,7 @@ final class Shelf {
         Player.shared.clear()
         try? FileManager.default.removeItem(at: file)
         songs = [:]; mine = []; today = []; lanes = []; likes = [:]; hides = [:]; no = []; kinds = [:]; laneCount = [:]; date = ""; playlist = nil; byKey = [:]; waiting = [:]; fetched = .distantPast
-        saveWaiting()
+        save()
         stage = .signedOut
     }
 
@@ -134,7 +146,7 @@ final class Shelf {
 
     func like(_ s: Song, _ on: Bool) {
         let s = songs[s.v] ?? s
-        likes[s.v] = Word(on: on, at: .now)
+        likes[s.v] = Word(on: on)
         if songs[s.v] == nil { songs[s.v] = s }
         place(s.v, on)
         version += 1
@@ -147,7 +159,7 @@ final class Shelf {
 
     /// Not this song again: a new one is never recommended, one of their own rests for a season.
     func hide(_ s: Song, _ on: Bool) {
-        hides[s.v] = Word(on: on, at: .now)
+        hides[s.v] = Word(on: on)
         version += 1
         if isLiked(s) {
             tell("api/mine/hush", ["vid": s.v, "days": on ? 90 : 0], as: "hide:" + s.v)
@@ -175,27 +187,14 @@ final class Shelf {
     // MARK: sending, kept until it arrives
 
     private struct Note: Codable { let path: String, body: Data, at: Date }
-    private var waiting: [String: Note] = {
-        guard let d = UserDefaults.standard.data(forKey: "waiting") else { return [:] }
-        return (try? JSONDecoder().decode([String: Note].self, from: d)) ?? [:]
-    }()
+    private var waiting: [String: Note] = Shelf.saved("waiting")
     private var sending = false
-    private func saveWaiting() { UserDefaults.standard.set(try? JSONEncoder().encode(waiting), forKey: "waiting") }
 
     private func tell(_ path: String, _ body: [String: any Sendable], as name: String) {
         guard let d = try? JSONSerialization.data(withJSONObject: body) else { return }
         waiting[name] = Note(path: path, body: d, at: .now)
-        saveWaiting()
+        save()
         Task { await send() }
-    }
-
-    /// What was said and not sent before the app was closed still counts.
-    private func recall() {
-        for (name, note) in waiting {
-            guard let b = try? JSONSerialization.jsonObject(with: note.body) as? [String: Any], let v = b["vid"] as? String else { continue }
-            if name.hasPrefix("like:") { likes[v] = Word(on: b["back"] as? Bool ?? (b["action"] as? String == "like"), at: note.at) }
-            if name.hasPrefix("hide:") { hides[v] = Word(on: (b["days"] as? Int).map { $0 > 0 } ?? (b["action"] as? String == "dislike"), at: note.at) }
-        }
     }
 
     private func send() async {
@@ -203,8 +202,6 @@ final class Shelf {
         sending = true
         var later = Set<String>()                   // refused for now: the others still go
         defer { sending = false }
-        waiting = waiting.filter { $0.value.at > .now.addingTimeInterval(-3 * 86400) }
-        defer { saveWaiting() }
         while let (name, note) = waiting.filter({ !later.contains($0.key) }).min(by: { $0.value.at < $1.value.at }) {
             var r = URLRequest(url: Server.shared.origin.appending(path: note.path))
             r.httpMethod = "POST"
@@ -213,7 +210,11 @@ final class Shelf {
             do { _ = try await Server.shared.data(r) } catch Trouble.server(let code) where (400 ..< 500).contains(code) && code != 429 {
                 // it will never take this one
             } catch Trouble.server(_) { later.insert(name); continue } catch Trouble.busy(_) { later.insert(name); continue } catch { return }
-            if waiting[name]?.at == note.at { waiting[name] = nil }
+            guard waiting[name]?.at == note.at else { continue }        // they changed their mind meanwhile: that goes next
+            waiting[name] = nil
+            let v = String(name.dropFirst(5))
+            if name.hasPrefix("like:") { likes[v]?.sent = .now } else { hides[v]?.sent = .now }
+            save()
         }
     }
 

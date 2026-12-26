@@ -14,6 +14,7 @@ TABLE = """
 《%@》先不放了 | 《%@》先不放了 | “%@” won’t play for now
 《%@》不再推荐 | 《%@》不再推薦 | “%@” won’t be suggested again
 Apple Music 里没有《%@》，换下一首 | Apple Music 沒有《%@》，換下一首 | “%@” isn’t on Apple Music. On to the next one
+Apple Music 里没有这几首 | Apple Music 裡沒有這幾首 | Apple Music doesn’t have these songs
 没有连上 Apple Music，稍后再试 | 沒有連上 Apple Music，稍後再試 | Couldn’t reach Apple Music. Try again later
 YouTube 现在不给你的网络放歌，换个网络再试 | YouTube 現在不讓你的網路放歌，換個網路再試 | YouTube isn’t playing songs on this network. Try another one
 《%@》在你那里放不了，换下一首 | 《%@》在你那裡放不了，換下一首 | “%@” can’t be played where you are. On to the next one

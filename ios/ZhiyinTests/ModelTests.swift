@@ -80,6 +80,8 @@ struct ModelTests {
 
     // MARK: what they said, against what the server still says
 
+    private func forget() { for k in ["waiting", "likes", "hides"] { UserDefaults.standard.removeObject(forKey: k) } }
+
     private func home(_ songs: [(String, String)], no: [String] = []) -> Home {
         let all = songs.map { #"{"v":"\#($0.0)","t":"\#($0.0)","a":[["X",null]],"k":"\#($0.1)"}"# }.joined(separator: ",")
         return try! JSONDecoder().decode(Home.self, from: Data(#"{"date":"2026-12-26","pid":null,"today":[],"lanes":[],"songs":[\#(all)],"no":[\#(no.map { "\"\($0)\"" }.joined(separator: ","))],"country":null}"#.utf8))
@@ -87,15 +89,16 @@ struct ModelTests {
 
     @Test @MainActor func aLikeOutlivesAnOlderAnswer() {
         let shelf = Shelf(), old = song("n1")
-        defer { UserDefaults.standard.removeObject(forKey: "waiting") }
+        defer { forget() }
         shelf.take(home([("n1", "new"), ("m1", "mine")]))
         shelf.like(old, true)
-        #expect(shelf.isLiked(old) && shelf.mine.map(\.v).contains("n1"))
-        shelf.take(home([("n1", "new"), ("m1", "mine")]))            // read before the like arrived
-        #expect(shelf.isLiked(old) && shelf.mine.map(\.v).contains("n1"))
         shelf.like(song("m1"), false)
-        shelf.take(home([("n1", "like"), ("m1", "mine")]))
-        #expect(!shelf.isLiked(song("m1")) && !shelf.mine.map(\.v).contains("m1") && shelf.isLiked(old))
+        #expect(shelf.isLiked(old) && shelf.mine.map(\.v) == ["n1"])
+        shelf.take(home([("n1", "new"), ("m1", "mine")]))            // it wasn't told yet
+        #expect(shelf.isLiked(old) && shelf.mine.map(\.v) == ["n1"])
+        let next = Shelf()                                          // closed and opened again, with the old copy from disk
+        next.take(home([("n1", "new"), ("m1", "mine")]), asked: .distantPast)
+        #expect(next.isLiked(old) && !next.isLiked(song("m1")) && next.mine.map(\.v) == ["n1"])
     }
 
     @Test @MainActor func whatTheServerNoLongerListsIsNoLongerTheirs() {
@@ -107,7 +110,7 @@ struct ModelTests {
 
     @Test @MainActor func aSongPutAwayStaysAway() {
         let shelf = Shelf()
-        defer { UserDefaults.standard.removeObject(forKey: "waiting") }
+        defer { forget() }
         shelf.take(home([("m1", "mine"), ("m2", "mine")], no: ["m2"]))
         #expect(shelf.isHidden(song("m2")))
         shelf.hide(song("m1"), true)
@@ -128,6 +131,6 @@ struct ModelTests {
         #expect(!p.queue.contains(all[1]) && p.current == all[0])
         p.notice?.undo?()
         #expect(p.queue.contains(all[1]))
-        UserDefaults.standard.removeObject(forKey: "waiting")
+        forget()
     }
 }

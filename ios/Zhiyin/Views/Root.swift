@@ -14,7 +14,10 @@ struct RootView: View {
         .environment(way).buttonStyle(Press())
         .animation(.easeOut(duration: 0.25), value: shelf.stage == .signedOut)
         .task { await shelf.open(); player.ready(shelf.today) }
-        .onChange(of: shelf.stage) { if shelf.stage == .ready { player.ready(shelf.today) } }
+        .onChange(of: shelf.stage) {
+            if shelf.stage == .ready { player.ready(shelf.today) }
+            if shelf.stage == .signedOut { way.paths = [:]; way.tab = .today; way.settings = false; Asks.shared.clear() }     // nothing of theirs for the next one
+        }
         .onChange(of: shelf.date) { player.ready(shelf.today) }
         .onChange(of: phase) { if phase == .active { Task { await shelf.refresh() } } }
         .statusBarHidden(false)
@@ -30,6 +33,7 @@ struct RootView: View {
                     stack(.search) { SearchView() }
                 }
                 Bar().ignoresSafeArea(player.needsWindow ? [] : .keyboard, edges: .bottom)
+                    .opacity(way.typing && !player.needsWindow ? 0 : 1).allowsHitTesting(!way.typing || player.needsWindow)
                 NowView()
                     .frame(width: box.size.width, height: box.size.height)
                     .offset(y: player.isOpen ? 0 : box.size.height + box.safeAreaInsets.top + box.safeAreaInsets.bottom + 40)

@@ -106,6 +106,7 @@ struct SettingsView: View {
         case .open: "整首播放，锁屏也不停"
         case .noSubscription: "这个 Apple 账号还没有订阅"
         case .refused: "还没有允许知音使用 Apple Music"
+        case .unknown: "没有连上 Apple Music，稍后再试"
         default: "整首播放，锁屏也不停；需要订阅"
         }
     }

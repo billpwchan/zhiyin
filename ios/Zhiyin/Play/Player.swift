@@ -39,7 +39,7 @@ final class Player {
     @ObservationIgnored private var fails = 0
     @ObservationIgnored private var began: (song: Song, src: String)?   // the listen being timed
     @ObservationIgnored private var due: String?                         // pressed and not sounding yet: how it was chosen
-    @ObservationIgnored private var seen = (at: 0.0, when: Date.now)     // where the song was when we last looked
+    @ObservationIgnored private var seen = (at: 0.0, when: Date.distantPast)     // where the song was when we last looked
     @ObservationIgnored private let shelf = Shelf.shared
     @ObservationIgnored private var from = 0.0                           // where the song goes on when it is pressed
     @ObservationIgnored private var kept = Date.distantPast
@@ -47,19 +47,27 @@ final class Player {
 
     var youtube: YouTube { engine(.youtube) as! YouTube }
 
-    init() {
+    /// Tests give it other engines, another clock, and read its log.
+    @ObservationIgnored var wall: () -> Date = { .now }
+    @ObservationIgnored var record: ([String: (any Sendable)?]) -> Void = { body in Task { let _: Nothing? = try? await Server.shared.post("api/play", body) } }
+
+    init(_ given: [Source: any Engine] = [:]) {
         source = Source(rawValue: UserDefaults.standard.string(forKey: "source") ?? "") ?? .youtube
-        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { Player.shared.tick() }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
         }
-        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { Player.shared.keep() }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.keep() }
         }
+        for (s, e) in given { fit(e, s) }
     }
 
     private func engine(_ s: Source) -> any Engine {
         if let e = engines[s] { return e }
-        let e: any Engine = s == .apple ? AppleMusic() : YouTube()
+        return fit(s == .apple ? AppleMusic() : YouTube(), s)
+    }
+    @discardableResult
+    private func fit(_ e: any Engine, _ s: Source) -> any Engine {
         e.tell = { [weak self] in self?.heard($0, from: s) }
         engines[s] = e
         return e
@@ -86,7 +94,11 @@ final class Player {
         return door
     }
     private func sayNo(_ d: AppleMusic.Door) {
-        say(d == .noSubscription ? String(localized: "这个 Apple 账号还没有订阅") : String(localized: "还没有允许知音使用 Apple Music"))
+        switch d {
+        case .noSubscription: say(String(localized: "这个 Apple 账号还没有订阅"))
+        case .unknown: say(String(localized: "没有连上 Apple Music，稍后再试"))
+        default: say(String(localized: "还没有允许知音使用 Apple Music"))
+        }
     }
 
     // MARK: what the listener does
@@ -126,7 +138,7 @@ final class Player {
         finish("stop")
         if started { now.stop() }
         set(playing: false)
-        queue = []; index = 0; started = false; from = 0; elapsed = 0; length = 0; words = nil; wordsFor = ""; isOpen = false
+        queue = []; index = 0; started = false; from = 0; elapsed = 0; length = 0; words = nil; wordsFor = ""; isOpen = false; notice = nil
         Kept.forget()
     }
     private func keep() {
@@ -152,7 +164,7 @@ final class Player {
         finish("stop"); index = i; fails = 0
         load(play: true, src: "pick")
     }
-    func seek(_ t: Double) { elapsed = t; seen = (t, .now); if started { now.seek(t) } else { from = t } }
+    func seek(_ t: Double) { elapsed = t; seen = (t, wall()); if started { now.seek(t) } else { from = t } }
 
     func putNext(_ s: Song) {
         guard let c = current else { return play([s]) }
@@ -217,12 +229,15 @@ final class Player {
 
     // MARK: moving on
 
-    private func step(_ n: Int, src: String) {
+    private func step(_ n: Int, src: String, play: Bool = true) {
         if src == "auto" { finish("done") } else { finish(elapsed >= heardAt ? "left" : "skip") }
         if index + n >= queue.count { extend() }
-        guard index + n < queue.count else { set(playing: false); return }
+        guard index + n < queue.count else {     // nothing left to go on to
+            if src == "auto" { started = false; from = 0; elapsed = 0 } else { now.pause() }
+            return set(playing: false)
+        }
         index += n
-        load(play: true, src: src)
+        load(play: play, src: src)
     }
     private func extend() {
         guard let last = current else { return }
@@ -233,7 +248,7 @@ final class Player {
     private func load(play: Bool, src: String, at: Double = 0) {
         guard let s = current else { return }
         started = true; video = false; from = 0
-        elapsed = at; length = s.d; seen = (at, .now)
+        elapsed = at; length = s.d; seen = (at, wall())
         if upcoming.count < (source == .apple ? AppleMusic.deep : 2) { extend() }
         now.start(s, at: at, next: Array(upcoming), play: play)
         set(playing: play)
@@ -247,44 +262,56 @@ final class Player {
         case .playing:
             fails = 0; video = s == .youtube
             if let c = current, began == nil { begin(c, due ?? "resume") }
-            due = nil; seen = (now.time, .now)
+            due = nil; seen = (now.time, wall())
             set(playing: true)
         case .paused: set(playing: false)
-        case .ended: step(1, src: "auto")
-        case .moved(let v):
-            guard v != current?.v, let i = queue[index...].firstIndex(where: { $0.v == v }) ?? queue.firstIndex(where: { $0.v == v }) else { return }
-            passed(to: i)
-            index = i; elapsed = now.time; length = queue[i].d; seen = (elapsed, .now)
+        case .ended(let past):
+            // found out long after, when the app is opened again: what comes next waits to be pressed
+            let idle = s == .apple ? passed(past) : 0
+            step(1, src: "auto", play: idle < 30)
+        case .moved(let v, let past):
+            passed(past)
+            // a song that was taken off the list, and was handed over before: on to what should have come
+            guard let i = queue[index...].firstIndex(where: { $0.v == v }) ?? queue.firstIndex(where: { $0.v == v }) else { return step(1, src: "auto") }
+            index = i; elapsed = now.time; length = queue[i].d; seen = (elapsed, wall())
             begin(queue[i], "auto")
             if upcoming.count < AppleMusic.deep { extend() }
             now.follow(Array(upcoming))
             Task { await fetchWords() }
         case .missing:
-            say(String(localized: "Apple Music 里没有《\(current?.name ?? "")》，换下一首"))
-            began = nil; due = nil; pass()
+            let name = current?.name ?? ""
+            began = nil; due = nil
+            say(pass(15) ? String(localized: "Apple Music 里没有《\(name)》，换下一首") : String(localized: "Apple Music 里没有这几首"))
         case .failed(let code): failed(code)
         }
     }
 
-    /// The engine went on by itself, perhaps several songs while this app slept. What there was time for was heard out.
-    private func passed(to i: Int) {
-        var left = playing ? Date.now.timeIntervalSince(seen.when) : 0
-        let rest = max(0, (length > 0 ? length : 230) - seen.at), at = seen.at + left
-        if left >= rest - 8 { finish("done") } else { elapsed = max(elapsed, min(at, length)); finish(elapsed >= heardAt ? "left" : "skip") }
+    /// The engine went on by itself, perhaps over several songs while this app slept. What there was time for was heard out.
+    /// Says how long it has been silent since.
+    @discardableResult
+    private func passed(_ past: [String]) -> Double {
+        var left = playing ? wall().timeIntervalSince(seen.when) : 0
+        let whole = length > 0 ? length : 230, rest = max(0, whole - seen.at)
+        if left >= rest - 8 { finish("done") } else { elapsed = min(whole, seen.at + left); finish(elapsed >= heardAt ? "left" : "skip") }
         left -= rest
-        guard i > index + 1 else { return }
-        for s in queue[(index + 1) ..< i] {
-            left -= s.d
-            guard s.d > 0, left > -10 else { return }
-            elapsed = 0; begin(s, "auto"); length = s.d; finish("done")
+        for v in past {
+            guard let i = queue.firstIndex(where: { $0.v == v }), queue[i].d > 0 else { continue }
+            left -= queue[i].d
+            guard left > -10 else { return 0 }
+            index = i; elapsed = 0; length = queue[i].d
+            begin(queue[i], "auto"); finish("done")
         }
+        return max(0, left)
     }
 
-    private func pass() {
+    /// Over a song that can't be played. After too many in a row it stops.
+    @discardableResult
+    private func pass(_ most: Int) -> Bool {
         fails += 1
-        guard fails < 5, index + 1 < queue.count else { set(playing: false); fails = 0; started = false; from = 0; elapsed = 0; return }
+        guard fails < most, index + 1 < queue.count else { set(playing: false); fails = 0; started = false; from = 0; elapsed = 0; return false }
         index += 1
-        load(play: true, src: "auto")
+        load(play: playing, src: "auto")
+        return true
     }
 
     private func failed(_ code: Int) {
@@ -306,7 +333,7 @@ final class Player {
             return say(code == -2 ? String(localized: "没有连上 Apple Music，稍后再试") : String(localized: "YouTube 现在不给你的网络放歌，换个网络再试"))
         }
         say(String(localized: "《\(s.name)》在你那里放不了，换下一首"))
-        Task { try? await Task.sleep(for: .milliseconds(900)); if current == s { pass() } }
+        Task { try? await Task.sleep(for: .milliseconds(900)); if current == s, started { pass(5) } }
     }
 
     // MARK: the clock and the listening log (the server learns from how a song ended)
@@ -316,20 +343,22 @@ final class Player {
         if !on { video = false; keep() }
         clock?.invalidate(); clock = nil
         if on {
-            clock = .scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in MainActor.assumeIsolated { Player.shared.tick() } }
+            clock = .scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         }
     }
-    private func tick() {
+    func tick() {
+        guard started else { return }
+        now.look()                               // first: a song may have ended since
         guard started else { return }
         elapsed = now.time
-        if playing { seen = (elapsed, .now) }
+        if playing { seen = (elapsed, wall()) }
         if now.length > 0 { length = now.length }
         if playing, Date.now.timeIntervalSince(kept) > 8 { keep() }
     }
 
     private func begin(_ s: Song, _ src: String) {
         began = (s, src)
-        var more: [String: Any?] = ["src": src, "dur": s.d > 0 ? s.d : nil, "fit": s.f]
+        var more: [String: (any Sendable)?] = ["src": src, "dur": s.d > 0 ? s.d : nil, "fit": s.f]
         if shelf.isLiked(s) { more["kind"] = "fav" }
         log("start", at: elapsed, more)
     }
@@ -339,11 +368,11 @@ final class Player {
         log(ev, at: ev == "done" ? length : elapsed, ["dur": length > 0 ? length : nil])
         began = nil
     }
-    private func log(_ ev: String, at: Double? = nil, _ more: [String: Any?] = [:]) {
+    private func log(_ ev: String, at: Double? = nil, _ more: [String: (any Sendable)?] = [:]) {
         guard let s = began?.song ?? current else { return }
-        let body = ["vid": s.v, "via": source.rawValue, "lane": s.lanes.first, "ev": ev, "pos": (at ?? elapsed).rounded(), "title": s.t, "artist": s.artist,
+        let body: [String: (any Sendable)?] = ["vid": s.v, "via": source.rawValue, "lane": s.lanes.first, "ev": ev, "pos": (at ?? elapsed).rounded(), "title": s.t, "artist": s.artist,
                     "vis": UIApplication.shared.applicationState == .active ? "visible" : "hidden"].merging(more) { $1 }
-        Task { let _: Nothing? = try? await Server.shared.post("api/play", body) }
+        record(body)
     }
 
     // MARK: words

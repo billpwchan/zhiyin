@@ -9,6 +9,7 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     private(set) var length = 0.0
     private var up = false, opening = false, want: (v: String, play: Bool, at: Double)?
     private var held = ""                   // the song in the player
+    private var tries = 0
     let view: WKWebView
 
     override init() {
@@ -32,6 +33,15 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         opening = true
         // YouTube wants to know which app embeds it: the bundle id as an address
         view.loadHTMLString(Self.page, baseURL: URL(string: "https://art.billpwchan.zhiyin"))
+        tries += 1
+        let n = tries
+        Task {                                  // blocked half-way, the page says nothing at all
+            try? await Task.sleep(for: .seconds(14))
+            guard n == tries, opening else { return }
+            let play = want?.play == true
+            lost()
+            if play { tell?(.failed(-1)) }
+        }
     }
 
     func start(_ s: Song, at: Double, next: [Song], play: Bool) {
@@ -59,9 +69,9 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
             time = n
             if let d = (b["d"] as? NSNumber)?.doubleValue, d > 0 { length = d }
         case "state":
-            switch Int(n) { case 1: tell?(.playing); case 2: tell?(.paused); case 0: tell?(.ended); default: break }
+            switch Int(n) { case 1: tell?(.playing); case 2: tell?(.paused); case 0: tell?(.ended()); default: break }
         case "error":
-            if n < 0 { lost(play: false) }
+            if n < 0 { lost() }
             tell?(.failed(Int(n)))
         default: break
         }
@@ -72,12 +82,12 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         await UIApplication.shared.open(u)   // "Watch on YouTube" goes to YouTube
         return .cancel
     }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { lost(play: false); tell?(.failed(-1)) }
-    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { lost(play: false); tell?(.paused) }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { lost(); tell?(.failed(-1)) }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { lost(); tell?(.paused) }
     /// The page is gone, or never came: the next press opens it again at the same song and place.
-    private func lost(play: Bool) {
+    private func lost() {
         up = false; opening = false
-        if !held.isEmpty { want = (held, play, time) }
+        if !held.isEmpty { want = (held, false, time) }
     }
 
     private final class Relay: NSObject, WKScriptMessageHandler {   // the web view keeps its handlers alive

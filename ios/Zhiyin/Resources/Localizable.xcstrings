@@ -121,6 +121,23 @@
     }
    }
   },
+  "Apple Music 里没有这几首": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apple Music 裡沒有這幾首"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apple Music doesn’t have these songs"
+     }
+    }
+   }
+  },
   "没有连上 Apple Music，稍后再试": {
    "extractionState": "manual",
    "localizations": {

@@ -12,11 +12,14 @@ protocol Engine: AnyObject {
     func pause()
     func seek(_ t: Double)
     func stop()
+    func look()                 // catch up with what happened since
 }
+extension Engine { func look() {} }
 
 enum Event: Equatable {
-    case playing, paused, ended
-    case moved(String)          // on to this song of the queue by itself
+    case playing, paused
+    case ended(past: [String] = [])             // the queue it was given is over; past: songs it went through since we last looked
+    case moved(String, past: [String])          // on to this song by itself, over these
     case failed(Int)            // YouTube's code; -1 it wasn't reached, -2 Apple's catalogue wasn't, -3 Apple Music won't play for them
     case missing                // not in this catalogue
 }

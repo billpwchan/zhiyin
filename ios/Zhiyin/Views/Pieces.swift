@@ -12,6 +12,7 @@ final class Way {
     var paths: [Tab: [Place]] = [:]
     var again = 0                            // the tab they are on, pressed once more
     var settings = false
+    var typing = false                       // the keyboard is up: the bar makes room, unless YouTube's picture is in it
 
     func open(_ p: Place) {
         Player.shared.isOpen = false

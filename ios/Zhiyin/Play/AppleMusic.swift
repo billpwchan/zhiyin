@@ -2,129 +2,277 @@ import AVFoundation
 import MediaPlayer
 import StoreKit
 
-/// Whole songs from the listener's own Apple Music, with the screen off and on the lock screen. The system's player holds
-/// the queue, and goes on with it while this app sleeps, so the next songs are handed to it well ahead.
-final class AppleMusic: Engine {
-    var tell: ((Event) -> Void)?
-    private let player = MPMusicPlayerController.applicationQueuePlayer
-    private var ids: [String: String] = [:]     // Apple's id → our song
-    private var order: [String] = []            // the system's queue, as it was last handed over
-    private var here = 0                        // the one sounding, in that order
-    private var ahead: [Song] = []              // what should come after it
-    private var turn = 0                        // counts starts: what was asked for an earlier song no longer matters
-    private var lining = 0                      // counts hand-overs, for the same reason
-    private var ready = false                   // the system holds the song that was asked for
-    private var wanted = false                  // it should be sounding
-    private var sounded = false                 // it has sounded
-    private var place = 0.0
-    private var watching: [NSObjectProtocol] = []
-    static let deep = 30                        // about two hours
+/// What the engine needs of the system's own player, which holds a queue and goes on with it while this app sleeps.
+protocol Deck: AnyObject {
+    var changed: (() -> Void)? { get set }
+    var on: Bool { get }                        // something sounds
+    var at: Double { get set }
+    var song: (id: String, index: Int?, length: Double)? { get }
+    func load(_ id: String) async throws        // a queue of this one song, ready to play
+    /// What stands after a place in the queue is replaced; says what the queue is then.
+    func follow(_ i: Int, with ids: [String]) async throws -> [String]
+    func play()
+    func pause()
+    func stop()
+}
 
-    var time: Double { let t = player.currentPlaybackTime; return ready && t.isFinite ? max(0, t) : place }
-    var length: Double { ready ? player.nowPlayingItem?.playbackDuration ?? 0 : 0 }
+final class SystemDeck: Deck {
+    var changed: (() -> Void)?
+    private let player = MPMusicPlayerController.applicationQueuePlayer
+    private var watching: [NSObjectProtocol] = []
 
     init() {
         player.beginGeneratingPlaybackNotifications()
         player.repeatMode = .none
         player.shuffleMode = .off
-        let nc = NotificationCenter.default
-        watching = [
-            nc.addObserver(forName: .MPMusicPlayerControllerPlaybackStateDidChange, object: player, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.changed() } },
-            nc.addObserver(forName: .MPMusicPlayerControllerNowPlayingItemDidChange, object: player, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.moved() } },
-            nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.moved(); self?.changed() } },
-        ]
+        watching = [.MPMusicPlayerControllerPlaybackStateDidChange, .MPMusicPlayerControllerNowPlayingItemDidChange].map {
+            NotificationCenter.default.addObserver(forName: $0, object: player, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.changed?() } }
+        }
+    }
+    var on: Bool { [.playing, .seekingForward, .seekingBackward].contains(player.playbackState) }
+    var at: Double {
+        get { let t = player.currentPlaybackTime; return t.isFinite ? max(0, t) : 0 }
+        set { player.currentPlaybackTime = newValue }
+    }
+    var song: (id: String, index: Int?, length: Double)? {
+        guard let x = player.nowPlayingItem else { return nil }
+        let i = player.indexOfNowPlayingItem
+        return (x.playbackStoreID, i == NSNotFound ? nil : i, x.playbackDuration)
+    }
+    func load(_ id: String) async throws {
+        player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: [id]))
+        try await player.prepareToPlay()
+    }
+    func follow(_ i: Int, with ids: [String]) async throws -> [String] {
+        let q = try await player.perform(queueTransaction: { @Sendable q in   // the system runs this on a queue of its own
+            let items = q.items
+            for x in items.dropFirst(i + 1) { q.remove(x) }
+            if !ids.isEmpty { q.insert(MPMusicPlayerStoreQueueDescriptor(storeIDs: ids), after: items.indices.contains(i) ? items[i] : items.last) }
+        })
+        return q.items.map(\.playbackStoreID)
+    }
+    func play() { player.play() }
+    func pause() { player.pause() }
+    func stop() { player.stop() }
+}
+
+/// Whole songs from the listener's own Apple Music, with the screen off and on the lock screen. The next songs are handed
+/// to the system well ahead, because it goes on with them while this app sleeps.
+final class AppleMusic: Engine {
+    struct Slot: Equatable { let id: String, v: String; var d = 0.0 }        // Apple's song, ours, and its length
+
+    var tell: ((Event) -> Void)?
+    private let deck: any Deck
+    private let find: (Song, _ first: Bool) async -> Catalog.Answer
+    private let door: () async -> Door
+    private var order: [Slot] = []              // the system's queue, as far as we know
+    private var here = 0                        // the one sounding, in that order
+    private var ahead: [Song] = []              // what should come after it
+    private var target: [Slot] = []             // the same, as far as Apple's names for them are known
+    private var taken: [Slot]?                  // the last list the system took
+    private var handing = false
+    private var turn = 0                        // counts starts: what was asked for an earlier song no longer matters
+    private var lining = 0                      // counts look-ups of what comes next, for the same reason
+    private var ready = false                   // the system holds the song that was asked for
+    private var wanted = false                  // it should be sounding
+    private var sounded = false                 // it has sounded
+    private var said: Bool?                     // what was told last: sounding or not
+    private var place = 0.0                     // where the song was when we last looked
+    private var looked = Date.now               // and when that was
+    var wall: () -> Date = { .now }
+    static let deep = 30                        // about two hours
+    var patience = 25.0                         // seconds from a press to the first sound
+
+    var time: Double { ready ? deck.at : place }
+    var length: Double { ready ? deck.song?.length ?? 0 : 0 }
+
+    /// The two questions it asks the world can be answered by a test instead.
+    init(deck: (any Deck)? = nil, find: ((Song, Bool) async -> Catalog.Answer)? = nil, door: (() async -> Door)? = nil) {
+        let deck = deck ?? SystemDeck()
+        self.deck = deck
+        self.find = find ?? { await Catalog.shared.find($0, first: $1) }
+        self.door = door ?? { await AppleMusic.door() }
+        deck.changed = { [weak self] in self?.look() }
     }
 
     func start(_ s: Song, at: Double, next: [Song], play: Bool) {
         turn += 1
         let n = turn
-        ready = false; wanted = play; sounded = false; place = at
-        ahead = next; order = []; here = 0
-        if player.playbackState == .playing { player.pause() }      // the last song doesn't play on while this one is looked up
+        ready = false; wanted = play; sounded = false; said = nil; place = at
+        ahead = next; order = []; here = 0; target = []; taken = nil
+        if deck.on { deck.pause() }             // the last song doesn't play on while this one is looked up
+        if play { watch() }
         Task {
+            let hold = Hold(); defer { hold.end() }
             let id: String
-            switch await Catalog.shared.find(s) {
+            switch await find(s, true) {
             case .is(let x): id = x
             case .none: if n == turn { tell?(.missing) }; return
             case .unknown: if n == turn { tell?(.failed(-2)) }; return
             }
             guard n == turn else { return }
-            ids[id] = s.v
-            player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: [id]))
-            do { try await player.prepareToPlay() } catch {
-                guard n == turn else { return }
-                let open = await AppleMusic.door() == .open
-                if n == turn { tell?(open ? .missing : .failed(-3)) }
+            do { try await deck.load(id) } catch {
+                let why = n == turn ? await reason(error) : .missing
+                if n == turn { tell?(why) }
                 return
             }
             guard n == turn else { return }
-            order = [id]
-            if place > 1 { player.currentPlaybackTime = place }
+            order = [Slot(id: id, v: s.v, d: s.d)]; looked = wall()
+            if place > 1 { deck.at = place }
             ready = true
-            if wanted { player.play() }
+            if wanted { deck.play() }
             await line()
         }
     }
 
-    func follow(_ next: [Song]) {
-        ahead = next
-        if ready { Task { await line() } }
-    }
-
-    /// Hands over what comes after the current song. Songs the server hasn't matched yet take a while to look up, so
-    /// what is known goes first.
-    private func line() async {
-        lining += 1
-        let n = lining, t = turn
-        var want: [String] = [], last = Date.now
-        for s in ahead.prefix(Self.deep) {
-            guard case .is(let id) = await Catalog.shared.find(s) else { continue }
-            guard n == lining, t == turn else { return }
-            ids[id] = s.v
-            if !want.contains(id), !order.indices.contains(here) || id != order[here] { want.append(id) }
-            if Date.now.timeIntervalSince(last) > 1.5 { await hand(want, n, t); last = .now }
-        }
-        await hand(want, n, t)
-    }
-    private func hand(_ want: [String], _ n: Int, _ t: Int) async {
-        guard n == lining, t == turn, want != Array(order.dropFirst(here + 1)) else { return }
-        let i = player.indexOfNowPlayingItem, keep = i == NSNotFound ? here : i
-        let done: Void? = try? await {
-            _ = try await player.perform(queueTransaction: { @Sendable q in   // the system runs this on a queue of its own
-                for item in q.items.dropFirst(keep + 1) { q.remove(item) }
-                if !want.isEmpty { q.insert(MPMusicPlayerStoreQueueDescriptor(storeIDs: want), after: q.items.last) }
-            })
-        }()
-        guard done != nil, t == turn else { return }                 // not taken: the next hand-over tries again
-        order = Array(order.prefix(keep + 1)) + want
-    }
-
-    func play() { wanted = true; if ready { player.play() } }
-    func pause() { wanted = false; if ready { player.pause() } }
-    func seek(_ t: Double) { place = t; if ready { player.currentPlaybackTime = t } }
-    func stop() { turn += 1; ready = false; wanted = false; player.stop() }
-
-    private func changed() {
-        guard ready else { return }
-        switch player.playbackState {
-        case .playing: wanted = true; sounded = true; tell?(.playing)
-        case .paused, .interrupted: tell?(.paused)
-        case .stopped: if sounded, player.nowPlayingItem == nil { sounded = false; tell?(.ended) } else { tell?(.paused) }
+    private func reason(_ e: Error) async -> Event {
+        switch (e as? MPError)?.code {
+        case .notFound, .notSupported: return .missing
+        case .networkConnectionFailed, .requestTimedOut, .cancelled: return .failed(-2)
+        case .permissionDenied, .cloudServiceCapabilityMissing: return .failed(-3)
         default: break
         }
+        switch await door() { case .open: return .missing; case .unknown: return .failed(-2); default: return .failed(-3) }
     }
-    private func moved() {
-        guard ready, let id = player.nowPlayingItem?.playbackStoreID else { return }
-        let i = player.indexOfNowPlayingItem
-        // Apple may put its own local copy in a song's place, under another id: then its position tells which it is
-        guard let v = ids[id] ?? (order.indices.contains(i) ? ids[order[i]] : nil) else { return }
-        if order.indices.contains(i), ids[order[i]] == v { here = i } else if let j = order.lastIndex(where: { ids[$0] == v }) { here = j }
-        tell?(.moved(v))
+    /// A press that never comes to sound is said to have failed.
+    private func watch() {
+        let n = turn, limit = patience
+        Task {
+            try? await Task.sleep(for: .seconds(limit))
+            guard n == turn else { return }
+            look()
+            guard n == turn, wanted, !sounded else { return }
+            stop()
+            tell?(.failed(-2))
+        }
+    }
+
+    // MARK: what comes next
+
+    func follow(_ next: [Song]) {
+        ahead = next
+        if ready { Task { let hold = Hold(); defer { hold.end() }; await line() } }
+    }
+
+    /// Hands over what comes after the current song: at once the songs whose names at Apple are known, then the others in
+    /// their places as they are found.
+    private func line() async {
+        lining += 1
+        let n = lining, t = turn, list = Array(ahead.prefix(Self.deep))
+        var got: [String: String] = [:], silent = 0
+        func slots() -> [Slot] {
+            var out: [Slot] = []
+            for s in list { if let id = got[s.v], id != (order.indices.contains(here) ? order[here].id : ""), !out.contains(where: { $0.id == id }) { out.append(Slot(id: id, v: s.v, d: s.d)) } }
+            return out
+        }
+        for s in list { if let id = s.am { got[s.v] = id } else if case .is(let id)? = await Catalog.shared.known(s.v) { got[s.v] = id } }
+        guard n == lining, t == turn else { return }
+        await hand(slots())
+        var last = Date.distantPast
+        for s in list where got[s.v] == nil {
+            guard n == lining, t == turn, silent < 2 else { return }
+            let a = await find(s, false)
+            guard n == lining, t == turn else { return }
+            if a == .unknown { silent += 1 } else { silent = 0 }
+            guard case .is(let id) = a else { continue }
+            got[s.v] = id
+            if Date.now.timeIntervalSince(last) > 8 { await hand(slots()); last = .now }
+        }
+        guard n == lining, t == turn else { return }
+        await hand(slots())
+    }
+
+    /// One change of the system's queue at a time; a newer wish waits for the one under way and then replaces it.
+    private func hand(_ want: [Slot]) async {
+        target = want
+        guard !handing else { return }
+        handing = true; defer { handing = false }
+        var tries = 0
+        while ready, target != taken, target != Array(order.dropFirst(here + 1)) {
+            let t = turn, want = target, keep = deck.song?.index ?? here
+            if let l = deck.song?.length, l > 0, deck.on, l - deck.at < 2 { try? await Task.sleep(for: .seconds(2.5)); continue }   // not across a change of song
+            do {
+                let now = try await deck.follow(keep, with: want.map(\.id))
+                guard t == turn else { continue }
+                order = settle(now, keep, want); taken = want; tries = 0
+                look()
+            } catch {
+                guard t == turn else { continue }
+                tries += 1
+                if tries > 4 { return }
+                try? await Task.sleep(for: .seconds(Double(tries)))
+            }
+        }
+    }
+    /// Apple may have left songs out, or put its own copy in a song's place under another id.
+    private func settle(_ now: [String], _ keep: Int, _ want: [Slot]) -> [Slot] {
+        let head = Array(order.prefix(keep + 1))
+        guard now.count > keep else { return head + want }
+        var out = head, left = want[...]
+        for (k, id) in now.enumerated() where k >= head.count {
+            if let j = left.firstIndex(where: { $0.id == id }) { out.append(left[j]); left = left[(j + 1)...] }
+            else { out.append(now.count == head.count + want.count ? want[k - head.count] : Slot(id: id, v: "")) }
+        }
+        return out
+    }
+
+    // MARK: what the system did
+
+    func play() { wanted = true; if ready { deck.play() }; if !sounded { watch() } }
+    func pause() { wanted = false; if ready { deck.pause() } }
+    func seek(_ t: Double) { place = t; if ready { deck.at = t } }
+    func stop() { turn += 1; ready = false; wanted = false; deck.stop() }
+
+    /// Catches up with the system: on to another song, to the end, playing or not. Asked after every notice from it, on
+    /// every tick of the clock and when the app comes back, so nothing is read before it is true.
+    func look() {
+        guard ready else { return }
+        let on = deck.on, song = deck.song
+        if !on, said == true, over(song) {
+            let past = order.dropFirst(here + 1).map(\.v)
+            ready = false; said = nil; sounded = false
+            tell?(.ended(past: past))
+            return
+        }
+        if let song, let i = position(song), i != here {
+            let past = i > here + 1 ? order[(here + 1) ..< i].map(\.v) : []
+            here = i; place = deck.at
+            tell?(.moved(order[i].v, past: past))
+            guard ready else { return }
+        }
+        if on { sounded = true; wanted = true; place = deck.at }
+        looked = wall()
+        guard on || sounded, on != said else { return }       // before the first sound, "not playing" is no news
+        said = on
+        tell?(on ? .playing : .paused)
+    }
+    /// At its end the system's queue goes back to its first song and waits there, or holds nothing at all.
+    private func over(_ song: (id: String, index: Int?, length: Double)?) -> Bool {
+        guard let song else { return true }
+        guard let i = song.index else { return false }
+        if i != here { return i < here }
+        guard place > 2, deck.at < 0.5 else { return false }
+        // back at the start of the song we knew: put there by hand, unless there was time for most of the queue
+        let rest = order.dropFirst(here + 1).reduce(0) { $0 + ($1.d > 0 ? $1.d : 200) }
+        return rest == 0 || wall().timeIntervalSince(looked) > 0.6 * rest
+    }
+    private func position(_ song: (id: String, index: Int?, length: Double)) -> Int? {
+        if let i = song.index, order.indices.contains(i), order[i].id == song.id { return i }
+        if let i = order.indices.dropFirst(here).first(where: { order[$0].id == song.id }) ?? order.firstIndex(where: { $0.id == song.id }) { return i }
+        guard let i = song.index, !handing else { return nil }  // while a change is under way, wait for what it says
+        return order.indices.contains(i) ? i : nil              // another copy: its place tells which it is
+    }
+
+    /// Keeps the app awake for what must be finished with the screen off.
+    private final class Hold {
+        private var id = UIBackgroundTaskIdentifier.invalid
+        init() { id = UIApplication.shared.beginBackgroundTask { [weak self] in self?.end() } }
+        func end() { if id != .invalid { UIApplication.shared.endBackgroundTask(id); id = .invalid } }
     }
 
     // MARK: may we
 
-    enum Door: Equatable { case open, unasked, refused, noSubscription }
+    enum Door: Equatable { case open, unasked, refused, noSubscription, unknown }
 
     static func door() async -> Door {
         switch MPMediaLibrary.authorizationStatus() {
@@ -132,7 +280,7 @@ final class AppleMusic: Engine {
         case .authorized: break
         default: return .refused
         }
-        let can = (try? await SKCloudServiceController().requestCapabilities()) ?? []
+        guard let can = try? await SKCloudServiceController().requestCapabilities() else { return .unknown }    // nobody answered
         return can.contains(.musicCatalogPlayback) ? .open : .noSubscription
     }
     static func ask() async -> Door {
@@ -149,15 +297,18 @@ actor Catalog {
     private var next = Date.distantPast
     private var store: String?
 
-    func find(_ s: Song) async -> Answer {
+    /// What was found before, without asking anybody.
+    func known(_ v: String) -> Answer? { known[v].map { $0.isEmpty ? .none : .is($0) } }
+
+    func find(_ s: Song, first: Bool = false) async -> Answer {
         if let id = s.am { return .is(id) }
         let v = s.v
-        if let id = known[v] { return id.isEmpty ? .none : .is(id) }
-        // Apple's search takes about twenty questions a minute
-        let at = max(next, .now)
-        next = at.addingTimeInterval(3.1)
+        if let a = known(v) { return a }
+        // Apple's search takes about twenty questions a minute; the song somebody pressed doesn't stand in line
+        let at = first ? .now : max(next, .now)
+        next = max(next, .now).addingTimeInterval(3.1)
         if at > .now { try? await Task.sleep(for: .seconds(at.timeIntervalSinceNow)) }
-        if let id = known[v] { return id.isEmpty ? .none : .is(id) }
+        if let a = known(v) { return a }
         guard let found = await ask(s) else { return .unknown }
         known[v] = found
         UserDefaults.standard.set(known, forKey: "apple")

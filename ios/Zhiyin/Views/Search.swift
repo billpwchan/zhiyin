@@ -11,17 +11,24 @@ final class Asks {
     private(set) var asking: String?
     private(set) var trouble: String?
 
-    func load() async { if let r: AskedList = try? await Server.shared.get("api/asks") { all = r.asks } }
+    func load() async {
+        let me = Server.shared.pass
+        if let r: AskedList = try? await Server.shared.get("api/asks"), Server.shared.pass == me { all = r.asks }
+    }
+    /// Somebody else may hold this phone next.
+    func clear() { all = []; asking = nil; trouble = nil }
 
     func ask(_ q: String, _ way: Way) async {
         guard asking == nil else { return }
+        let me = Server.shared.pass
         asking = q; trouble = nil
-        defer { asking = nil }
+        defer { if Server.shared.pass == me { asking = nil } }
         do {
             let _: Nothing = try await Server.shared.post("api/ask", ["q": q])
             for _ in 0 ..< 150 {
                 try await Task.sleep(for: .seconds(2))
                 let r: AskedList = try await Server.shared.get("api/asks")
+                guard Server.shared.pass == me else { return }
                 all = r.asks
                 if r.running { continue }
                 if let made = all.first(where: { $0.q == q }) {
@@ -29,7 +36,7 @@ final class Asks {
                 } else { trouble = r.error ?? String(localized: "没有排出来，换个说法再试") }
                 return
             }
-        } catch Trouble.busy(let why) { trouble = why } catch { trouble = String(localized: "没有连上，稍后再试") }
+        } catch Trouble.busy(let why) { trouble = why } catch { if Server.shared.pass == me { trouble = String(localized: "没有连上，稍后再试") } }
     }
 }
 
@@ -61,6 +68,7 @@ struct SearchView: View {
             do { let r: Found = try await Server.shared.get("api/catalog/search", ["q": words]); found = r; failed = false } catch is CancellationError {} catch { found = nil; failed = true }
         }
         .onChange(of: way.again) { if way.tab == .search { typing = true } }
+        .onChange(of: typing) { way.typing = typing }
     }
 
     private var field: some View {
