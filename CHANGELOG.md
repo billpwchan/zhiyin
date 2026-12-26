@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — 2026-12-26
+
+- One player for everybody. The front page is a list of about thirty songs made new every day, with your kinds of music,
+  search, your lists and the lyrics around it. Without an account it plays a sample listener's day and offers three ways
+  to begin: a NetEase or QQ Music list, your YouTube Music likes, or a few songs picked on the spot.
+- An account takes one heart or one list. Google is asked only to read YouTube likes or to sign in on another device.
+- Limits are no longer a listener's concern. Listening, searching, liking and the length of a list have none; when a
+  budget runs short the list of the day is made a cheaper way instead of being refused; likes from YouTube, NetEase or
+  QQ Music and hearts given here count together. What remains is there for scripts, far past what a person does.
+- A sign-in link says whose account it opens and waits for a press.
+- A record of this year alone, from a NetEase list: one ring a month.
+- On a phone a finished record is its picture, ready to keep or send.
+
 ## 0.3.0 — 2026-11-09
 
 - A record can be sent to one friend to compare. "Compare with a friend" under a record made without signing in
