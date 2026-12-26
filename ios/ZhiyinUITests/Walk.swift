@@ -60,9 +60,7 @@ final class Walk: XCTestCase {
         let size = app.buttons.matching(NSPredicate(format: "label IN %@", ["一行放几首", "一行放幾首", "Songs per row"])).firstMatch
         XCTAssert(size.exists, "the size button is there")
         shot("40-before")
-        let rows = app.buttons.allElementsBoundByIndex.filter { let f = $0.frame; return f.minY > 420 && f.maxY < 690 && f.minX >= 0 && f.width > 90 }
-        for r in rows.prefix(6) { print("WORDS", r.elementType.rawValue, r.label.prefix(30), r.frame) }
-        if let r = rows.first { r.pinch(withScale: 0.4, velocity: -2); shot("41-closer", after: 1.5); r.pinch(withScale: 2.6, velocity: 3); shot("42-apart", after: 1.5) }
+        pinch(0.4); shot("41-closer", after: 1.5); pinch(2.6); shot("42-apart", after: 1.5)
         for _ in 0 ..< 3 { pinch(2.4) }                             // rows, with a heart under a finger
         pinch(0.5); pinch(0.5)
         XCTAssertFalse(has("暂停", "暫停", "Pause"), "a pinch plays nothing")
