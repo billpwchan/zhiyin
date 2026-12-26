@@ -2,6 +2,8 @@
 data
 deploy
 docs
+ios
+tests
 assets
 **/__pycache__
 *.log

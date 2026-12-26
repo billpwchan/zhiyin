@@ -117,6 +117,18 @@ uv run zhiyin serve    # 開啟 http://localhost:8817
 
 想放到伺服器上，給自己和幾個朋友用，每人用自己的 Google 帳號登入，見 [部署到伺服器](docs/self-hosting.md)（英文）。每個帳號互相獨立，收藏、電台和記錄都是各自的。
 
+### iPhone 上
+
+iPhone App 的程式碼在 [`ios/`](ios)，用 SwiftUI 寫的，需要 iOS 26 或更新。沒有上架 App Store，用 Xcode 自己裝：
+
+```sh
+brew install xcodegen
+cd ios && cp Local.xcconfig.example Local.xcconfig   # 填你的簽名 team
+xcodegen && open Zhiyin.xcodeproj
+```
+
+它登入的是 zhiyin.billpwchan.art；想連自己的伺服器，改 `ios/Zhiyin/Model/Server.swift` 裡的 `origin`。歌在 App 裡用 YouTube 自己的播放器放，鎖定螢幕或離開就停，這是 YouTube 對其他 App 的規定。想鎖定螢幕後接著聽，在播放頁的選單裡換成 Apple Music，或 YouTube Music App（要 Premium）。測試用 `ios/tools/walk.sh` 跑。
+
 <details>
 <summary>快捷鍵</summary>
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The iPhone app's source is here, in `ios/`. It isn't on the App Store; the README says how to build it.
 - The QR code on a record made from a pasted playlist opens that record's own comparison: whoever scans it sees whose it
   is and is asked for theirs. A comparison can be kept as one picture of the two, and its code starts the next one.
 - A comparison link says the friend's name, score and roast in a chat's preview.

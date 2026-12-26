@@ -145,6 +145,21 @@ uv run zhiyin serve    # open http://localhost:8817
 To run it on a server for yourself and a few friends, each signing in with their own Google account, see
 [running it on a server](docs/self-hosting.md). Every account is separate, with its own likes, stations and history.
 
+### On an iPhone
+
+The iPhone app is in [`ios/`](ios), in SwiftUI, for iOS 26 or later. It isn't on the App Store, so you build it in Xcode:
+
+```sh
+brew install xcodegen
+cd ios && cp Local.xcconfig.example Local.xcconfig   # your signing team
+xcodegen && open Zhiyin.xcodeproj
+```
+
+It signs in to zhiyin.billpwchan.art; for your own server, change `origin` in `ios/Zhiyin/Model/Server.swift`. Songs play
+in YouTube's own player inside the app and stop when you lock the phone or leave, which is YouTube's rule for other
+apps. Apple Music, or the YouTube Music app with Premium, goes on with the phone locked; you choose in the player's menu.
+`ios/tools/walk.sh` runs the tests.
+
 <details>
 <summary>Keyboard</summary>
 
