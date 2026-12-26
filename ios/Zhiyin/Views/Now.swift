@@ -51,9 +51,11 @@ private struct Note: View {
     var body: some View {
         ZStack {
             if let n = shown {
-                HStack(spacing: 14) {
-                    Text(n.text).font(.zy(14.5)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
-                    if let undo = n.undo { Button { Bump.press(); undo(); shown = nil } label: { Text(n.label).font(.zy(14.5, .semibold)).foregroundStyle(Color.amber).frame(height: 44) } }
+                ZStack {
+                    HStack(spacing: 14) {
+                        Text(n.text).font(.zy(14.5)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                        if let undo = n.undo { Button { Bump.press(); undo(); shown = nil } label: { Text(n.label).font(.zy(14.5, .semibold)).foregroundStyle(Color.amber).frame(height: 44) } }
+                    }.id(n.id).transition(.turn)
                 }
                 .padding(.horizontal, 18).frame(height: 46).background(Color(white: 0.09), in: .capsule).padding(.horizontal, 20)
                 .transition(.offset(y: -70).combined(with: .opacity))
@@ -79,10 +81,12 @@ private struct Titles: View {
         let line = player.line.flatMap { player.words?.lines?[$0].x } ?? ""
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 6) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Running { SongTitle(song: song, size: 23, weight: .semibold) }.id(song.v)
-                    Credits(song: song, size: 16.5)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                ZStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Running { SongTitle(song: song, size: 23, weight: .semibold) }
+                        Credits(song: song, size: 16.5)
+                    }.id(song.v).transition(.turn)
+                }.frame(maxWidth: .infinity, alignment: .leading).animation(Move.quick, value: song.v)
                 More(song: song).padding(.trailing, -10)
             }
             Group {
@@ -91,9 +95,9 @@ private struct Titles: View {
                         .buttonStyle(Press()).animation(Move.quick, value: line).disabled(line.isEmpty).accessibilityHidden(line.isEmpty)
                 }
             }
-            .font(.zy(14.5)).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .leading).frame(height: 42, alignment: .top).padding(.top, 11)
+            .font(.zy(14.5)).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40, alignment: .top).padding(.top, 9)
         }
-        .padding(.horizontal, 24).contentShape(.rect).held(.sleeve, beside: true)
+        .padding(.top, 8).padding(.horizontal, 24).contentShape(.rect).held(.sleeve, beside: true)
     }
 }
 
@@ -104,16 +108,18 @@ private struct Beside: View {
     private var stage: Stage { .shared }
     var body: some View {
         let video = player.source == .youtube && player.started, side: CGFloat = video ? 200 : 64
-        HStack(alignment: video ? .top : .center, spacing: 14) {
+        HStack(spacing: video ? 18 : 14) {
             Color.clear.frame(width: side, height: side)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("now")) } action: { r in
                     if stage.spot.width == 0 { stage.spot = r } else if r != stage.spot { withAnimation(Move.stage) { stage.spot = r } }
                 }
-            VStack(alignment: .leading, spacing: 3) {
-                SongTitle(song: song, size: 18, weight: .semibold, lines: video ? 3 : 1)
-                Credits(song: song, size: 14.5)
-                if video { Spacer(minLength: 0); More(song: song).padding(.leading, -12).padding(.bottom, -8) }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            ZStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    SongTitle(song: song, size: 18, weight: .semibold, lines: video ? 3 : 1)
+                    Credits(song: song, size: 14.5)
+                    if video { More(song: song).padding(.leading, -11).padding(.top, 4) }
+                }.id(song.v).transition(.turn)
+            }.frame(maxWidth: .infinity, alignment: .leading).animation(Move.quick, value: song.v)
             if !video { More(song: song).padding(.trailing, -10) }
         }
         .frame(height: side).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 8)
@@ -263,6 +269,8 @@ struct Seek: View {
 }
 
 struct WordsView: View {
+    /// How bright a line is, so many lines from the one being sung: what comes next can be read, the far ones only seen.
+    private static func lit(_ far: Int) -> Double { far == 0 ? 1 : far < 0 ? max(0.2, 0.4 + Double(far) * 0.1) : max(0.24, 0.62 - Double(far) * 0.1) }
     @State private var free = Date.distantPast        // a hand on the words: they stop following for a while
     private var player: Player { .shared }
     private var stage: Stage { .shared }
@@ -271,17 +279,22 @@ struct WordsView: View {
         ScrollViewReader { to in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    // before the first line is sung, that is what is going on
+                    if timed, let first = lines.first, first.t > 2, !first.x.isEmpty {
+                        Text(verbatim: "♪").font(.zy(28, .semibold)).foregroundStyle(.white.opacity(at == nil ? 1 : 0.2)).padding(.vertical, 11).padding(.horizontal, 24)
+                            .animation(Move.step, value: at == nil).accessibilityHidden(true)
+                    }
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(l.x.isEmpty ? "♪" : l.x).font(.zy(timed ? 28 : 21, .semibold)).tracking(-0.2).lineSpacing(2)
                             if let tr = l.tr, !tr.isEmpty { Text(tr).font(.zy(16.5, .medium)).opacity(0.86) }
                         }
-                        .foregroundStyle(.white.opacity(timed ? (i == at ? 1 : 0.46) : 0.86))
+                        .foregroundStyle(.white.opacity(timed ? Self.lit(i - (at ?? -1)) : 0.86))
                         .scaleEffect(timed && i != at ? 0.965 : 1, anchor: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, timed ? 11 : 5).padding(.horizontal, 24)
                         .contentShape(.rect).id(i)
                         .onTapGesture { stage.quiet = false; stage.touched += 1; if timed { Bump.step(); free = .distantPast; player.seek(l.t) } }
-                        .animation(Move.step, value: at == i)
+                        .animation(Move.step, value: at)
                     }
                     if player.words != nil, lines.isEmpty { Text("这首没有找到歌词").font(.zy(16)).foregroundStyle(Color.ink3).padding(24) }
                 }.padding(.top, 30).padding(.bottom, 180)

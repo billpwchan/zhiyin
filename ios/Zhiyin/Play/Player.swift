@@ -9,6 +9,7 @@ final class Player {
 
     private(set) var queue: [Song] = []
     private(set) var index = 0
+    private(set) var list = 0                // which list this is, counted: a song of another one is not the neighbour of this one
     private(set) var playing = false
     private(set) var elapsed = 0.0
     private(set) var length = 0.0
@@ -163,6 +164,7 @@ final class Player {
         if list[i] == current, started { return toggle() }
         finish("stop")
         let s = list[i]
+        self.list += 1
         queue = list.filter { $0 == s || !shelf.isHidden($0) }
         index = queue.firstIndex(of: s) ?? 0
         fails = 0
@@ -174,10 +176,10 @@ final class Player {
     func ready(_ list: [Song]) {
         guard !started, from == 0 else { return }
         if let k = Kept.read() {
-            queue = k.songs.map { shelf.songs[$0.v] ?? $0 }; index = k.index; from = k.at
+            self.list += 1; queue = k.songs.map { shelf.songs[$0.v] ?? $0 }; index = k.index; from = k.at
         } else {
             guard !list.isEmpty, queue != list else { return }
-            queue = list; index = 0
+            self.list += 1; queue = list; index = 0
         }
         elapsed = from; length = current?.d ?? 0
         Task { await fetchWords() }

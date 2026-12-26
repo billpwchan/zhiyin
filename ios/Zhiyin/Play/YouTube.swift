@@ -176,7 +176,7 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     function onYouTubeIframeAPIReady(){yt=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,controls:0,fs:0,rel:0,iv_load_policy:3,disablekb:1,origin:'https://art.billpwchan.zhiyin',widget_referrer:'https://art.billpwchan.zhiyin'},
     events:{onReady(){say('ready')},onStateChange(e){say('state',e.data);tick()},onError(e){say('error',e.data)}}})}
     const tick=()=>{if(yt&&yt.getCurrentTime)say('time',yt.getCurrentTime(),yt.getDuration())};
-    let dry=0;setInterval(()=>{tick();dry=yt&&yt.getPlayerState&&yt.getPlayerState()==3&&!yt.getVideoLoadedFraction()?dry+1:0;if(dry==18){dry=0;say('dry')}},250);
+    let dry=0;setInterval(()=>{const s=yt&&yt.getPlayerState?yt.getPlayerState():-1;if(s==1||s==3)tick();dry=s==3&&!yt.getVideoLoadedFraction()?dry+1:0;if(dry==18){dry=0;say('dry')}},250);
     let n=0;const get=()=>{const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>++n<4?setTimeout(get,700*n):say('error',-1);document.head.append(s)};get()
     </script>
     """

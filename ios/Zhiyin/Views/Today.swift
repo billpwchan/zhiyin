@@ -16,7 +16,7 @@ struct TodayView: View {
     var body: some View {
         let songs = shelf.today.filter { !shelf.isHidden($0) }, tall = min(plan.size.width * 1.06, plan.size.height * 0.5)
         let day = Day.date(shelf.date) ?? .now, date = day.formatted(.dateTime.month().day())
-        Page(name: date, cover: songs.first?.c ?? "", tall: tall, songs: songs) {
+        Page(name: date, cover: songs.first?.c ?? "", tall: tall, songs: songs, again: { await shelf.refresh(force: true) }) {
             if !songs.isEmpty { head(songs, day, date, tall) }
         } content: {
             if !songs.isEmpty {
@@ -40,7 +40,6 @@ struct TodayView: View {
         }
         .task(id: "\(shelf.date)#\(shelf.stage)") { await arrange() }
         .onChange(of: shelf.date, initial: true) { lay() }
-        .refreshable { await shelf.refresh(force: true) }
     }
 
     private func head(_ songs: [Song], _ day: Date, _ date: String, _ tall: CGFloat) -> some View {
@@ -69,7 +68,7 @@ struct TodayView: View {
             ForEach(Array(shown.enumerated()), id: \.element.v) { i, s in
                 SongRow(song: s, tag: shelf.kinds[s.v] == "new" ? "新" : shelf.kinds[s.v] == "again" ? "再听" : nil) { Player.shared.play(songs, at: songs.firstIndex(of: s) ?? i, src: "station") }
                     .opacity(laid ? 1 : 0).offset(y: laid ? 0 : 26).animation(Move.stage.delay(Double(min(i, 8)) * 0.045), value: laid)
-                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(x: -60))))
+                    .transition(.gone)
             }
         }.padding(.horizontal, 20).padding(.top, 14).animation(Move.step, value: shown.map(\.v))
         if songs.count > Self.first, !whole {

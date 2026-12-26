@@ -27,11 +27,25 @@ final class Walk: XCTestCase {
 
     /// The first kind of music on the page, wherever this phone puts it.
     @MainActor private func kind() { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "东京律动")).firstMatch.tap() }
-    /// Two fingers on a song in the open part of the page, never on the bar below.
+    /// Two fingers in the middle of the page, as far apart as a hand's.
     @MainActor private func pinch(_ by: CGFloat) {
         let h = app.frame.height
-        let r = app.buttons.allElementsBoundByIndex.first { let f = $0.frame; return f.minY > h * 0.2 && f.maxY < h * 0.78 && f.minX >= 0 && f.width > 30 && f.height > 30 }
-        r?.pinch(withScale: by, velocity: by < 1 ? -2 : 3)
+        // apart: from the middle of the page outwards. Together: over one song, or a finger would start on the bar below
+        var r = app.scrollViews.allElementsBoundByIndex.first { $0.frame.height > h * 0.6 && $0.isHittable }
+        if by < 1 {
+            // every question about an element looks again at the whole page: ask once
+            var best: (w: CGFloat, name: String) = (0, "")
+            func look(_ e: any XCUIElementSnapshot) {
+                let f = e.frame
+                if e.elementType == .button, f.minY > h * 0.2, f.maxY < h * 0.78, f.minX >= 0, f.height > 30, f.width > best.w, !e.label.isEmpty { best = (f.width, e.label) }
+                e.children.forEach(look)
+            }
+            if let page = try? app.snapshot() { look(page) }
+            if best.w == 0 { app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 1); if let page = try? app.snapshot() { look(page) } }      // a small phone: the songs are further down
+            r = app.buttons.matching(NSPredicate(format: "label == %@", best.name)).allElementsBoundByIndex.first { abs($0.frame.width - best.w) < 1 }      // the same song may be on another page too
+            XCTAssertNotNil(r, "a song to pinch")
+        }
+        r?.pinch(withScale: min(max(by, 0.5), 2.1), velocity: by < 1 ? -2 : 3)
     }
 
     @MainActor func testPages() {
@@ -63,6 +77,10 @@ final class Walk: XCTestCase {
         let size = app.buttons.matching(NSPredicate(format: "label IN %@", ["一行放几首", "一行放幾首", "Songs per row"])).firstMatch
         XCTAssert(size.exists, "the size button is there")
         shot("40-before")
+        func across() -> String { size.value as? String ?? "" }
+        for _ in 0 ..< 3 { pinch(2.4); Thread.sleep(forTimeInterval: 0.6) }
+        XCTAssertEqual(across(), "1", "three times apart: one in a line")
+        for n in ["3", "5", "9"] { pinch(0.5); Thread.sleep(forTimeInterval: 0.6); XCTAssertEqual(across(), n, "together: more in a line") }
         pinch(0.4); shot("41-closer", after: 1.5); pinch(2.6); shot("42-apart", after: 1.5)
         for _ in 0 ..< 3 { pinch(2.4) }                             // rows, with a heart under a finger
         pinch(0.5); pinch(0.5)
@@ -236,8 +254,14 @@ final class Walk: XCTestCase {
         press("撤销", "復原", "Undo"); Thread.sleep(forTimeInterval: 1)
         say("music"); tab(1); shot("82-music", after: 1.2); say("kind"); kind(); shot("83-kind", after: 1.4)
         say("back"); at(0.0, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5), withVelocity: 700, thenHoldForDuration: 0); shot("84-back", after: 1)
-        say("density"); app.swipeUp(); Thread.sleep(forTimeInterval: 1); pinch(0.5); Thread.sleep(forTimeInterval: 1)
-        say("years"); at(0.965, 0.42).press(forDuration: 0.2, thenDragTo: at(0.965, 0.5), withVelocity: .slow, thenHoldForDuration: 0.1); shot("85-years", after: 0.3)
+        say("density"); app.swipeUp(); Thread.sleep(forTimeInterval: 1); for by in [0.5, 0.5, 2.1, 2.1] as [CGFloat] { pinch(by); Thread.sleep(forTimeInterval: 0.9) }; app.swipeUp(); app.swipeUp(); Thread.sleep(forTimeInterval: 1)
+        let years = app.otherElements.matching(NSPredicate(format: "label IN %@", ["年份", "Years", "Year"])).firstMatch, box = years.frame
+        XCTAssert(years.exists, "the years stand at the side")
+        func year(_ i: Int) -> XCUICoordinate { at(box.midX / app.frame.width, (box.minY + 27 * (CGFloat(i) + 0.5)) / app.frame.height) }
+        say("years"); year(0).press(forDuration: 0.3, thenDragTo: year(5), withVelocity: 60, thenHoldForDuration: 0.4); shot("85-years", after: 0.3)
+        XCTAssertEqual(years.value as? String, String((Calendar.current.component(.year, from: .now)) - 5), "the page is at the year under the finger")
+        year(5).press(forDuration: 0.1, thenDragTo: year(1), withVelocity: 400, thenHoldForDuration: 0.1); Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertEqual(years.value as? String, String((Calendar.current.component(.year, from: .now)) - 1), "and back")
         say("account"); tab(0); at(0.5, 0.3).press(forDuration: 0.03, thenDragTo: at(0.5, 0.9), withVelocity: 2000, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 1)
         press("账号与播放", "帳戶與播放", "Account and playback"); shot("86-account", after: 1.5)
         app.terminate()

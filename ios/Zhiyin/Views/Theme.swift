@@ -40,6 +40,8 @@ struct Press: ButtonStyle {
 extension AnyTransition {
     /// Words in the place of other words: the ones there go first, so nobody has to read two at once.
     static var turn: AnyTransition { .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.15)), removal: .opacity.animation(.easeOut(duration: 0.1))) }
+    /// A line taken out of a list is gone before the ones under it come up; put back, it comes once there is room.
+    static var gone: AnyTransition { .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.14)), removal: .opacity.animation(.easeOut(duration: 0.08))) }
 }
 
 enum Move {

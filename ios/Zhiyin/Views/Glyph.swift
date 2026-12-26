@@ -4,7 +4,7 @@ import SwiftUI
 enum Glyph {
     case play, pause, next, prev, heart, heartFull, mix, find, day, shelf, no, words, list, down, more, out, person, grid1, grid3, grid5, grid9, back, talk, check, up, loop, grip, minus, disc
 
-    var isFilled: Bool { [.play, .pause, .next, .prev, .heartFull].contains(self) }
+    var isFilled: Bool { [.play, .pause, .next, .prev, .heartFull, .grid5, .grid9].contains(self) }
 
     func path() -> Path {
         var p = Path()
@@ -50,8 +50,8 @@ enum Glyph {
         case .person: p.addEllipse(in: CGRect(x: 8.2, y: 4.5, width: 7.6, height: 7.6)); p.move(to: CGPoint(x: 4.8, y: 20)); p.addCurve(to: CGPoint(x: 19.2, y: 20), control1: CGPoint(x: 5.6, y: 13.6), control2: CGPoint(x: 18.4, y: 13.6))
         case .grid1: for y in [4.0, 13.0] { r(4, y, 6.5, 6.5, 1.2); l([(13.5, y + 1.8), (20, y + 1.8)]); l([(13.5, y + 5), (17.5, y + 5)]) }
         case .grid3: squares(2, 3)
-        case .grid5: squares(3, 2)
-        case .grid9: squares(4, 1.6)
+        case .grid5: squares(3, 2.6)
+        case .grid9: squares(4, 2)
         case .talk: p.move(to: CGPoint(x: 6, y: 19.5)); p.addLine(to: CGPoint(x: 6, y: 16.6)); p.addCurve(to: CGPoint(x: 12, y: 4.8), control1: CGPoint(x: 1.6, y: 12), control2: CGPoint(x: 5, y: 4.8)); p.addCurve(to: CGPoint(x: 12, y: 18), control1: CGPoint(x: 22, y: 4.8), control2: CGPoint(x: 22, y: 18)); p.addQuadCurve(to: CGPoint(x: 6, y: 19.5), control: CGPoint(x: 8, y: 19.2))
         case .check: l([(5, 12.5), (10, 17.5), (19, 7)])
         case .loop:

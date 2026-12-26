@@ -103,7 +103,7 @@ struct Doings: View {
         Leads(song: song)
         ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.v)")!) { Label("分享", systemImage: "square.and.arrow.up") }
         Divider()
-        Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }
+        Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }.tint(.red)
     }
 }
 struct SongMenu: ViewModifier {
@@ -154,9 +154,10 @@ private struct Sideways: ViewModifier {
     let song: Song
     @State private var x: CGFloat = 0
     @State private var ripe = false
+    @State private var wide: CGFloat = 400
     private static let far: CGFloat = 76
     func body(content: Content) -> some View {
-        content.offset(x: x)
+        content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }.offset(x: x)
             .background(alignment: x > 0 ? .leading : .trailing) {
                 if x != 0 {
                     GlyphView(x > 0 ? .next : .no, 22, pen: 2.2).foregroundStyle(ripe ? Color.ground : Color.ink2)
@@ -167,9 +168,17 @@ private struct Sideways: ViewModifier {
             }
             .gesture(Aside { d in
                 guard let d else {
-                    if ripe { if x > 0 { Player.shared.putNext(song) } else { Player.shared.dismiss(song) } }
-                    ripe = false
-                    return withAnimation(Move.step) { x = 0 }
+                    guard ripe, x < 0 else {
+                        if ripe { Player.shared.putNext(song) }
+                        ripe = false
+                        return withAnimation(Move.step) { x = 0 }
+                    }
+                    // pushed away it goes on out, and only then do the others close up. In a list that keeps it, it comes back dimmed
+                    return withAnimation(.easeOut(duration: 0.16)) { x = -wide - 60 } completion: {
+                        ripe = false
+                        Player.shared.dismiss(song)
+                        Task { try? await Task.sleep(for: .milliseconds(450)); withAnimation(Move.step) { x = 0 } }
+                    }
                 }
                 let far = abs(d) > Self.far
                 x = far ? (d > 0 ? 1 : -1) * (Self.far + (abs(d) - Self.far) * 0.35) : d
@@ -218,7 +227,7 @@ struct SongList: View {
             ForEach(Array(songs.enumerated()), id: \.element.v) { i, s in
                 SongRow(song: s, tag: kinds[s.v] == "new" ? "新" : kinds[s.v] == "again" ? "再听" : nil, number: numbered ? i + 1 : nil, mine: mine) {
                     Player.shared.play(all ?? songs, at: (all ?? songs).firstIndex(of: s) ?? i, src: src)
-                }.transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(x: -60))))
+                }.transition(.gone)
             }
         }.padding(.horizontal, 20).animation(still ? nil : Move.step, value: songs.count)
     }
@@ -280,25 +289,54 @@ struct Page<Head: View, Content: View>: View {
     var tall: CGFloat = 0                    // how far down the head reaches: where the name goes out of sight
     var songs: [Song] = []
     var src = "station"
+    var again: (() async -> Void)?           // pulled down and let go: read once more
     @ViewBuilder let head: Head
     @ViewBuilder let content: Content
     @Environment(\.plan) private var plan
     @Environment(Way.self) private var way
     @State private var top = ScrollPosition(edge: .top)
     @State private var gone = false
+    @State private var pull = Pull()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { head; content }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 30)
         }
-        .ignoresSafeArea(edges: .top).aboveDock()
+        .ignoresSafeArea(edges: .top).aboveDock().coordinateSpace(.named("page"))
         .scrollIndicators(.hidden).scrollPosition($top)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > tall - plan.safe.top - 60 } action: { gone = $1 }
+        // the system's own way moves the page's zero while the page is in the hand, and the picture jumps with it
+        .onScrollGeometryChange(for: CGFloat.self) { max(0, -$0.contentOffset.y - $0.contentInsets.top) } action: { _, y in if again != nil { pull.by = y } }
+        .onScrollPhaseChange { was, _ in
+            guard was == .interacting, let again, pull.by > Pull.far, !pull.busy else { return }
+            Bump.land(); pull.busy = true
+            Task { async let least: Void = Task.sleep(for: .milliseconds(700)); await again(); try? await least; pull.busy = false }
+        }
         .background(alignment: .top) { PageLight(cover: cover) }
+        .overlay(alignment: .top) { if again != nil { PullArc(pull: pull).padding(.top, plan.safe.top + 14) } }
         .overlay(alignment: .top) { TopLine(name: name, pushed: pushed, shown: gone, songs: songs, src: src) }
         .onChange(of: way.again) { if !pushed { withAnimation(.easeOut(duration: 0.3)) { top.scrollTo(edge: .top) } } }
         .bare()
+    }
+}
+
+/// How far a page is pulled down past its top. An arc closes as it goes; closed and let go, it turns until the page is there.
+@Observable final class Pull {
+    static let far: CGFloat = 96
+    var by: CGFloat = 0
+    var busy = false
+}
+private struct PullArc: View {
+    let pull: Pull
+    var body: some View {
+        let k = min(1, max(0, (pull.by - 24) / (Pull.far - 24)))
+        ZStack {
+            if pull.busy { Turning(pen: 2.6).transition(.opacity) }
+            else { Circle().trim(from: 0, to: 0.08 + 0.92 * k).stroke(style: StrokeStyle(lineWidth: 2.6, lineCap: .round)).rotationEffect(.degrees(-90)).opacity(k) }
+        }
+        .foregroundStyle(.white).shadow(color: .black.opacity(0.35), radius: 6).frame(width: 24, height: 24).animation(Move.quick, value: pull.busy)
+        .sensoryFeedback(.selection, trigger: k == 1) { $1 }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -381,7 +419,8 @@ struct Poster<Words: View>: View {
                 // it goes out into the page's own light: no line where it ends
                 .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .black.opacity(0.62), location: 0.68), .init(color: .black.opacity(0.2), location: 0.86), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
                 .visualEffect { c, g in
-                    let y = g.frame(in: .scrollView).minY, k = y > 0 ? 1 + y / max(1, g.size.height) : 1
+                    // where it is on the page itself: the scroll view moves its own zero when it starts to refresh
+                    let y = g.frame(in: .named("page")).minY, k = y > 0 ? 1 + y / max(1, g.size.height) : 1
                     return c.scaleEffect(k, anchor: .bottom).offset(y: y < 0 ? -y * 0.32 : 0)
                 }
             words.padding(.horizontal, 20).padding(.bottom, 6)

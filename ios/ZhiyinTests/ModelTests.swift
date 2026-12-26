@@ -152,4 +152,24 @@ struct ModelTests {
         #expect(p.queue.contains(all[1]))
         forget()
     }
+
+    /// Every song has its place, a year is where the page says it is, and only what is near the screen is drawn.
+    @Test func theWallKnowsItsPlaces() {
+        let a = (0 ..< 20).map { song("a\($0)") }, b = (0 ..< 4).map { song("b\($0)") }
+        let groups = [Wall.Group(id: "2026-10", title: "October", year: "2026", songs: a), Wall.Group(id: "2025-03", title: "March", year: "2025", songs: b)]
+        for d in 0 ... 3 {
+            let w = Wall(groups, density: d, width: 353) { $0 * 1.2 }, n = Wall.across[d]
+            #expect(w.spots.count == 24 && w.heads.count == 2)
+            #expect(w.spots.allSatisfy { $0.x >= 0 && $0.x + w.side <= 353 })
+            #expect(w.spots[n].y > w.spots[0].y && w.spots[n].x == 0)
+            #expect(w.heads[1].y > w.spots[19].y + w.row, "a month begins under the last one's songs")
+            #expect(w.spots[20].y > w.heads[1].y)
+            #expect(abs(w.height - w.spots[23].y - w.row) < 0.01, "the page ends where its last song does")
+            #expect(w.head(at: w.heads[1].y)?.year == "2025" && w.head(at: 0)?.year == "2026")
+            let s = w.spots[7]
+            #expect(w.near(s.x + w.side / 2, s.y + w.row / 2)?.id == s.id)
+            #expect(w.spots([s.y ... s.y + 1]).contains(s))
+            #expect(w.spots([0 ... 9999, s.y ... s.y + 1]).map(\.id) == w.spots.map(\.id), "two parts that meet are drawn once")
+        }
+    }
 }
