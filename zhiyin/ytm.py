@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import httpx
 from ytmusicapi import YTMusic
 
-from . import i18n, store
+from . import accounts, i18n, store
 from .text import dur_s
 
 _local = threading.local()
@@ -40,7 +40,13 @@ REGION = os.environ.get("ZHIYIN_YT_REGION", "")
 
 
 def _lang() -> str:
-    return "en" if LANGUAGE != "en" and i18n.of() == "en" else LANGUAGE
+    if LANGUAGE == "en":
+        return LANGUAGE
+    key = (store.uid(), i18n.reader.get(), i18n._pinned.get(), accounts.changes)
+    was = getattr(_local, "lang", None)   # a page asks once for every song on it
+    if not was or was[0] != key or time.time() - was[1] > 1:
+        was = _local.lang = (key, time.time(), i18n.of())
+    return "en" if was[2] == "en" else LANGUAGE
 
 
 def _in(key: str) -> str:

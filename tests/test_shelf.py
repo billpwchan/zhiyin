@@ -199,6 +199,7 @@ def test_names_are_read_in_english_for_somebody_reading_in_english(monkeypatch):
     monkeypatch.setattr(ytm, "_local", type("L", (), {})())
     for lang, name in (("zh-Hans", "愛黛兒"), ("en", "Adele"), ("zh-Hant", "愛黛兒")):
         monkeypatch.setattr(i18n, "of", lambda uid=None, lang=lang: lang)
+        accounts.changes += 1      # as choosing it in Settings does
         assert ytm.track("names_en_zh")["artists"][0]["name"] == name
         assert ytm.cached("track", "names_en_zh")["artists"][0]["name"] == name
     assert asked == ["zh_TW", "en"]      # each kept apart, neither asked twice
@@ -238,11 +239,11 @@ def test_a_song_read_for_one_language_is_still_there_in_another(monkeypatch, tmp
     said = "zh-Hans"
     monkeypatch.setattr(ytm.i18n, "of", lambda *a: said)
     ytm._cached("track", ytm._in("song0000001"), 90 * ytm.DAY, lambda: {"title": "Hello", "artists": [{"name": "愛黛兒", "id": "UC1"}]})
-    said = "en"
+    said, accounts.changes = "en", accounts.changes + 1
     assert ytm.cached("track", "song0000001")["artists"][0]["name"] == "愛黛兒"
     ytm._cached("track", ytm._in("song0000001"), 90 * ytm.DAY, lambda: {"title": "Hello", "artists": [{"name": "Adele", "id": "UC1"}]})
     assert ytm.cached("track", "song0000001")["artists"][0]["name"] == "Adele"
-    said = "zh-Hant"
+    said, accounts.changes = "zh-Hant", accounts.changes + 1
     assert ytm.cached("track", "song0000001")["artists"][0]["name"] == "愛黛兒"
     ytm._cached("track", ytm._in("song0000002") + "|en", 90 * ytm.DAY, lambda: {"title": "Skyfall", "artists": [{"name": "Adele", "id": "UC1"}]})
     assert ytm.cached("track", "song0000002")["title"] == "Skyfall" and ytm.cached("track", "song0000003") is None

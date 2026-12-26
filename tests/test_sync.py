@@ -1480,3 +1480,20 @@ def test_a_song_liked_again_is_not_held_back_by_an_old_note(monkeypatch):
         _yt(monkeypatch, 10)
         library.sync_from_google(log=lambda *a, **k: None)
         assert rec["vid"] in {t["vid"] for t in library.load()} and len(library.load()) == 10
+
+
+def test_a_page_asks_for_the_language_once_and_a_new_choice_counts_at_once(monkeypatch):
+    from zhiyin import accounts, i18n, ytm
+    monkeypatch.setattr(ytm, "LANGUAGE", "zh_TW")
+    uid, other, asked, real = accounts.create(""), accounts.create(""), [], i18n.of
+    accounts.set_prefs(uid, lang="zh-Hans")
+    accounts.set_prefs(other, lang="en")
+    monkeypatch.setattr(i18n, "of", lambda u=None: asked.append(1) or real(u))
+    with store.as_user(uid):
+        assert {ytm._in(str(i)) for i in range(50)} == {str(i) for i in range(50)} and len(asked) == 1
+        with i18n.writing("en"):
+            assert ytm._in("a") == "a|en"
+        with store.as_user(other):
+            assert ytm._in("a") == "a|en"
+        accounts.set_prefs(uid, lang="en")
+        assert ytm._in("a") == "a|en"

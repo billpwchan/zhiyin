@@ -36,13 +36,18 @@ def prefs(uid: str | None = None) -> dict:
 _prefs_lock = threading.Lock()   # read, merge, write: two writers at once would each drop the other's keys
 
 
+changes = 0   # counts them, for whoever remembers a preference for a moment
+
+
 def set_prefs(uid: str, **kv) -> dict:
+    global changes
     with _prefs_lock:
         p = {**(get(uid) or {}).get("prefs", {}), **kv}
         p = {k: v for k, v in p.items() if v is not None}
         con = store.db()
         con.execute("update users set prefs=? where id=?", (json.dumps(p, ensure_ascii=False), uid))
         con.commit()
+        changes += 1
     return p
 
 
