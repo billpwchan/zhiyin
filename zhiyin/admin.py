@@ -200,7 +200,7 @@ def everything(seats: dict, jobs: list[dict]) -> dict:
 # ---------- questions of the owner's own ----------
 TABLES = """create table visits(day text, step text, source text, n integer);
 -- daily counts of what happened on the site. step: visit 打开网站, yt_down 连不上 YouTube, sample_play 试听示例, card_try 贴歌单链接,
--- card_made 画出唱片, card_private 歌单没公开, card_few 歌单太少, join_start 点了用 Google 加入, join_here 没带歌单、直接挑歌开始, join_ok 注册, join_full 名额满 (2026-12-27 起不再有),
+-- card_made 画出唱片, card_year 又画了只看今年的一张, card_private 歌单没公开, card_few 歌单太少, join_start 点了用 Google 加入, join_here 没带歌单、直接挑歌开始, join_ok 注册, join_full 名额满 (2026-12-27 起不再有),
 -- join_noscope 注册了但没给 YouTube 权限, first_disc 出了唱片, named 口味起了名字, thin 喜欢太少, ready 拿到第一期电台, setup_error 准备失败,
 -- share_open 打开分享, vs_make 做好友对比. source: where the visitor came from (direct 直接打开; zhihu and every zh-… are 知乎, each zh-… one answer there; qr the code on a record)
 create table people(no integer, joined text, last_seen text, door text, lang text, status text, likes integer, usd real, phone integer);

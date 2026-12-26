@@ -2232,9 +2232,9 @@ async function cardCanvas() {
   if (EAR.roast) {
     // Claude's line about the taste takes the counts' place: the record's centre and rings carry those
     y += 58;
-    font(500, 24);
-    x.fillStyle = INK3;
-    x.fillText(t('Claude 锐评'), M, y);
+    font(...(EAR.year ? [600, 32] : [500, 24]));
+    x.fillStyle = EAR.year ? INK : INK3;
+    x.fillText(EAR.year ? t('我的 {y}，Claude 锐评', { y: EAR.year }) : t('Claude 锐评'), M, y);
     let rl = null, rs = 38;
     for (rs of [38, 34]) { font(400, rs); if ((rl = headLines(x, EAR.roast, W - 2 * M, true))) break; }
     if (!rl) { font(400, rs = 32); rl = wrapLines(x, EAR.roast, W - 2 * M).slice(0, 3); }
@@ -2257,8 +2257,8 @@ async function cardCanvas() {
 
   // the number, at the foot: how mainstream a NetEase record is, else the year half the songs had come out by
   const pop = EAR.pop ?? null;
-  const lead = pop !== null ? `${pop}%` : EAR.center || first;
-  const said = pop !== null ? t('歌单大众度，热歌榜是 100%') : EAR.center ? t('你喜欢的歌，有一半是这一年或更早的') : t('这一年点了第一首喜欢');
+  const lead = pop !== null ? `${pop}%` : EAR.center || (EAR.year ? liked : first);
+  const said = pop !== null ? t('歌单大众度，热歌榜是 100%') : EAR.center ? t('你喜欢的歌，有一半是这一年或更早的') : EAR.year ? t('首，都是 {y} 年喜欢上的', { y: EAR.year }) : t('这一年点了第一首喜欢');
   const footY = H - M;
   const rows = await qrRows();
   const MOD = 5, tile = rows ? (rows.length + 8) * MOD : 0, room = W - 2 * M - (tile ? tile + 36 : 0);
@@ -2309,10 +2309,10 @@ async function cardCanvas() {
   // a groove per year, open at twelve o'clock where the years are written, as on the page
   x.fillStyle = INK3;
   let lastR = -99;
-  for (let yr = Math.ceil(t0); yr <= t1; yr++) {
-    const r = rOf(yr), open = Math.min(0.5, 26 / r);
+  for (const [at, name] of rings(t0, t1)) {
+    const r = rOf(at), open = Math.min(0.5, 26 / r);
     x.beginPath(); x.arc(c.x, c.y, r, -Math.PI / 2 + open, 1.5 * Math.PI - open); x.stroke();
-    if (r - lastR >= 19) { x.fillText(yr, c.x, c.y - r); lastR = r; }
+    if (r - lastR >= 19) { x.fillText(name, c.x, c.y - r); lastR = r; }
   }
   // the names of the stations, or the months while there are none yet
   x.strokeStyle = 'rgba(255,255,255,.18)';
@@ -2331,13 +2331,10 @@ async function cardCanvas() {
     }
   } else {
     font(500, 19);
-    for (let m = 0; m < 12; m++) {
-      const a = 8 + 344 * m / 12, [x0, y0] = P(R1 + 6, a), [x1, y1] = P(R1 + 13, a);
+    for (const [a, mid, name] of rim()) {
+      const [x0, y0] = P(R1 + 6, a), [x1, y1] = P(R1 + (name || !EAR.year ? 13 : 9), a);
       x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
-      if (m % 3 === 0) {
-        const mid = a + 344 / 24;
-        arcText(x, new Date(2000, m).toLocaleDateString(LANG, { month: 'short' }), c, Rt - 4, mid, mid > 120 && mid < 240, 0.5);
-      }
+      if (name) arcText(x, name, c, Rt - 4, mid, mid > 120 && mid < 240, 0.5);
     }
   }
   // every like, a short trail along its year's ring; where they cross they add up like light
@@ -2546,8 +2543,8 @@ async function loadVs(id) {
     if (view === 'ear') renderEar();
   } catch { /* the maker works without it */ }
 }
-const mine = () => ({ label: GUEST.label, pop: GUEST.pop, n: GUEST.n, since: GUEST.dates === 'released' ? 0 : Math.floor(+GUEST.span?.[0] || 0) });
-const vsMeta = (d) => [d.pop != null ? t('大众度 {p}%', { p: d.pop }) : '', d.since ? t('{y} 年开始点喜欢', { y: d.since }) : '',
+const mine = () => ({ year: GUEST.year, label: GUEST.label, pop: GUEST.pop, n: GUEST.n, since: GUEST.year || GUEST.dates === 'released' ? 0 : Math.floor(+GUEST.span?.[0] || 0) });
+const vsMeta = (d) => [d.pop != null ? t('大众度 {p}%', { p: d.pop }) : '', d.year ? t('只算 {y} 年', { y: d.year }) : d.since ? t('{y} 年开始点喜欢', { y: d.since }) : '',
   d.n ? t('{n} 首', { n: d.n }) : ''].filter(Boolean).join(' · ');
 // what tells two lists apart, the sharpest first: how mainstream, then since when, then how many
 function vsLines(me, peer) {
@@ -2560,7 +2557,7 @@ function vsLines(me, peer) {
     const n = peer.since - me.since;
     out.push(n > 0 ? t('你比 TA 早 {n} 年开始点喜欢', { n }) : n < 0 ? t('TA 比你早 {n} 年开始点喜欢', { n: -n }) : t('你们同一年开始点喜欢'));
   }
-  if (me.n && peer.n) {
+  if (me.n && peer.n && (me.year || 0) === (peer.year || 0)) {
     const n = me.n - peer.n;
     out.push(n > 0 ? t('你的喜欢比 TA 多 {n} 首', { n }) : n < 0 ? t('TA 的喜欢比你多 {n} 首', { n: -n }) : t('你们喜欢的歌一样多'));
   }
@@ -2634,6 +2631,30 @@ function vsHTML() {
     <div class="vs-grid">${vsCard(t('你'), me, false)}${vsCard(t('TA'), VS, true)}</div></section>`;
 }
 
+// The songs of this year alone, as a record of their own. NetEase says when each was liked; QQ Music doesn't.
+function yearHTML() {
+  if (EAR.source !== '163') return '';
+  const now = new Date(), late = now.getMonth() < 2, one = EAR.one || { year: now.getFullYear() - late, over: late }, y = one.year;
+  if (EAR.year) return `<div class="g-year"><button class="tb" data-k="gyear" data-all="1">${t('看全部年份')}</button>${one.over ? '' : `<span>${t('{y} 年还没过完，元旦以后再来画一次，才是完整的一年。', { y })}</span>`}</div>`;
+  if (one.few) return `<div class="g-year"><span>${one.n ? t('{y} 年这份歌单只加了 {n} 首，单独画一张还太少。', { y, n: one.n }) : t('{y} 年这份歌单没有加过歌，没法单独画一张。', { y })}</span></div>`;
+  return `<div class="g-year"><button class="tb" data-k="gyear">${t('只看 {y} 年', { y })}</button>${one.n ? `<span>${t('{y} 年喜欢了 {n} 首', { y, n: one.n })}</span>` : ''}</div>`;
+}
+// The two records of one list are kept side by side here, so going back and forth reads nothing again.
+async function seeYear(btn) {
+  const { other, ...was } = GUEST, all = !!btn.dataset.all;
+  if (other && !!other.year !== all) {
+    GUEST = { ...other, other: was };
+    useGuest(true);
+  } else {
+    btn.disabled = true;
+    btn.textContent = all ? t('正在读你的歌单…') : t('Claude 正在听…');
+    await makeCard(was.link, false, false, !all);
+    if (GUEST && !!GUEST.year !== !!was.year) GUEST.other = was;
+  }
+  store.set('guest', GUEST);
+  renderEar();
+}
+
 function guestNextHTML() {
   const follow = followHTML();
   return `${VS ? vsHTML() : ''}<section class="sec g-next"><h2>${VS ? t('把结果发给 TA') : GUEST.pop != null ? t('发给朋友，看谁更大众') : t('发给朋友，比比谁的歌更老')}<small>${t('朋友点开链接、贴上自己的歌单，两张就并排比一比。')}</small></h2>
@@ -2646,12 +2667,13 @@ function guestNextHTML() {
 async function vsText() {
   let r;
   try { r = await api('/api/card/vs', { token: GUEST.token }); } catch {
-    await makeCard(GUEST.link, false, true);   // a card from yesterday: read the list again for a fresh proof
+    await makeCard(GUEST.link, false, true, !!GUEST.year);   // a card from yesterday: read the list again for a fresh proof
     r = await api('/api/card/vs', { token: GUEST.token });
   }
   GUEST.vs = new URL(r.url).searchParams.get('vs');
   store.set('guest', GUEST);
   const head = !GUEST.label ? t('我画了一张歌单唱片，你也来一张，比比看：')
+    : GUEST.year ? t('我的 {y} 被 Claude 叫做「{l}」。你的呢？来比比：', { y: GUEST.year, l: GUEST.label })
     : GUEST.pop != null ? t('我的歌单被 Claude 叫做「{l}」，大众度 {p}%。你的呢？来比比谁更小众：', { l: GUEST.label, p: GUEST.pop })
       : t('我的歌单被 Claude 叫做「{l}」。你的呢？来比比：', { l: GUEST.label });
   return `${head}${r.url}`;
@@ -2713,9 +2735,9 @@ function paintMaker() {
   if (err) err.textContent = MK.err;
 }
 
-async function makeCard(link, again, quiet) {
+async function makeCard(link, again, quiet, year) {
   if (quiet) {
-    const d = await api('/api/card/make', { link });
+    const d = await api('/api/card/make', { link, year: !!year });
     GUEST = { ...GUEST, ...d, link };
     store.set('guest', GUEST);
     return;
@@ -2724,11 +2746,11 @@ async function makeCard(link, again, quiet) {
   paintMaker();
   const slow = setTimeout(() => { if (MK.busy) { MK.busy = t('Claude 正在听…'); paintMaker(); } }, 2600);
   try {
-    const d = await api('/api/card/make', { link, again: !!again });
+    const d = await api('/api/card/make', { link, again: !!again, year: !!year });
     MK.link = '';
     GUEST = { ...d, link };
     store.set('guest', GUEST);
-    if (VS && !again) ev('vs_made');
+    if (VS && !again && !year) ev('vs_made');
     useGuest(!again);
     if (again && !d.why) toast(t('换了个说法'));
     if (again && d.why) toast(d.why);
@@ -2753,11 +2775,19 @@ function leaveGuest() {
 }
 
 const yearOf = (t) => Math.floor(t);
+// A record of one year (GUEST.year) goes round once a month: its rings are months and its angle the day (ear._one_year).
+const monthDay = (t) => { const m = (t - yearOf(t)) * 12, i = Math.min(11, Math.floor(m)); return [i, Math.min(31, Math.floor((m - i) * 31 + .01) + 1)]; };
+const monthName = (i) => new Date(2000, i).toLocaleDateString(LANG, { month: 'short' });
+const rings = (t0, t1) => (EAR.year ? Array.from({ length: 12 }, (_, i) => [EAR.year + i / 12, monthName(i)])
+  : Array.from({ length: Math.max(0, Math.floor(t1) - Math.ceil(t0) + 1) }, (_, i) => [Math.ceil(t0) + i, Math.ceil(t0) + i]));
+// what stands round the rim before there are stations: [where a stretch begins, the middle of it, its name or none]
+const rim = () => (EAR.year ? Array.from({ length: 31 }, (_, i) => [8 + 344 * i / 31, 8 + 344 * (i + .5) / 31, i % 7 ? '' : new Date(2000, 0, i + 1).toLocaleDateString(LANG, { day: 'numeric' })])
+  : Array.from({ length: 12 }, (_, i) => [8 + 344 * i / 12, 8 + 344 * (i + .5) / 12, i % 3 ? '' : monthName(i)]));
 const monthIn = (y) => new Date(yearOf(y), Math.min(11, Math.floor((y - yearOf(y)) * 12))).toLocaleDateString(LANG, { year: 'numeric', month: 'short' });
-const whenLiked = (y) => (EAR?.real_dates ? monthIn(y) : t('{y} 年前后', { y: yearOf(y) }));
+const whenLiked = (y) => (EAR?.year ? new Date(EAR.year, ...monthDay(y)).toLocaleDateString(LANG, { month: 'short', day: 'numeric' }) : EAR?.real_dates ? monthIn(y) : t('{y} 年前后', { y: yearOf(y) }));
 // a record placed by release date (QQ Music, which shows nobody when a song was liked) says when each came out instead
 const whenPlaced = (y) => (EAR?.dates === 'released' ? t('{when}发行', { when: monthIn(y) }) : whenLiked(y));
-const sinceText = (first) => (EAR?.dates === 'released' ? t('{a}–{b} 年的歌', { a: first, b: yearOf(EAR.span[1]) }) : t('{y} 年至今', { y: first }));
+const sinceText = (first) => (EAR?.year ? t('{y} 年', { y: EAR.year }) : EAR?.dates === 'released' ? t('{a}–{b} 年的歌', { a: first, b: yearOf(EAR.span[1]) }) : t('{y} 年至今', { y: first }));
 // YouTube writes many Japanese titles as "まつり - Matsuri": either half names the song
 const songByTitle = (t) => EAR?.list.findLast((s) => s.title === t) || EAR?.list.findLast((s) => s.title.startsWith(t))
   || EAR?.list.findLast((s) => s.title.split(' - ').includes(t));
@@ -3095,6 +3125,7 @@ function renderEar() {
         ${g && EAR.via ? `<p class="g-via">${EAR.via.why === 'few' ? t('你的「我喜欢的音乐」歌太少，这张按你公开的歌单「{name}」画。', { name: esc(EAR.via.name) }) : t('你的「我喜欢的音乐」只有你自己看得到，这张按你公开的歌单「{name}」画。想换成喜欢的歌：网易云左上角 ≡ →「设置」→「消息和隐私」→「个人主页隐私设置」，把「我喜欢的音乐」改成公开，再贴一次。', { name: esc(EAR.via.name) })}</p>` : ''}
         ${g && VS && vsLines(mine(), VS).length ? `<button type="button" class="g-vsjump" data-k="vsjump">${esc(vsLines(mine(), VS)[0])}<span>${t('看对比')}</span></button>` : ''}
         ${canShare && g ? `<div class="g-save"><button class="btn" data-k="share">${I.save}<span>${t('保存分享图')}</span></button><span>${t('图上带二维码，朋友扫一下就能锐评自己的')}</span></div>` : ''}
+        ${g && songs ? yearHTML() : ''}
       </div>
       ${ears ? soundHTML(po) : `<div class="facts" id="facts">${EAR?.list.length ? factsHTML() : earFailed ? '' : skeleton}</div>`}
       ${earFailed ? '' : `<div class="rec-l">
@@ -3102,7 +3133,7 @@ function renderEar() {
           <canvas></canvas><svg class="disc-svg"></svg><div class="hub" id="hub"></div><div class="tip"></div>
         </div>
         ${EAR?.eras?.length ? `<div class="eras2"><button class="replay" data-k="replay" title="${t('从第一首喜欢开始，重放一遍')}">${I.play}<span>${t('回放')}</span></button><div class="eratrack" id="eraTrack"></div></div>
-        <p class="era-now" id="eraNow"></p>` : songs ? `<div class="eras2"><button class="replay" data-k="replay" title="${EAR?.dates === 'released' ? t('从最老的一首开始，重放一遍') : t('从第一首喜欢开始，重放一遍')}">${I.play}<span>${t('回放')}</span></button><p class="disc-key">${EAR?.dates === 'released' ? t('每一圈是一年，越往外越新；位置是每首歌的发行时间：{app}不显示你哪天点的喜欢。', { app: appName(EAR.source) }) : EAR?.real_dates ? t('每一圈是一年，越往外越近；角度是你在一年里的哪个月点的喜欢。') : t('每一圈是一年，越往外越近；点喜欢的时间是估的，只看得出大概哪一年。')}</p></div>` : ''}
+        <p class="era-now" id="eraNow"></p>` : songs ? `<div class="eras2"><button class="replay" data-k="replay" title="${EAR?.dates === 'released' ? t('从最老的一首开始，重放一遍') : t('从第一首喜欢开始，重放一遍')}">${I.play}<span>${t('回放')}</span></button><p class="disc-key">${EAR?.dates === 'released' ? t('每一圈是一年，越往外越新；位置是每首歌的发行时间：{app}不显示你哪天点的喜欢。', { app: appName(EAR.source) }) : EAR?.year ? t('每一圈是一个月，从里往外是一月到十二月；角度是那个月的哪一天。') : EAR?.real_dates ? t('每一圈是一年，越往外越近；角度是你在一年里的哪个月点的喜欢。') : t('每一圈是一年，越往外越近；点喜欢的时间是估的，只看得出大概哪一年。')}</p></div>` : ''}
       </div>`}
     </header>
     ${g ? guestNextHTML() : ''}
@@ -3197,21 +3228,21 @@ function mountDisc() {
   let svg = '';
   const gap = 2 * Math.PI / 180 * 8;   // the open wedge at 12 o'clock is 16°
   let lastR = -99;
-  for (let y = Math.ceil(t0); y <= t1; y++) {
-    const r = rOf(y);
+  for (const [at, name] of rings(t0, t1)) {
+    const r = rOf(at);
     svg += `<circle class="groove" cx="${c}" cy="${c}" r="${r.toFixed(1)}"/>`;
-    if (r * gap >= 24 && r - lastR >= 12) { svg += `<text class="yr" x="${c}" y="${(c - r).toFixed(1)}">${y}</text>`; lastR = r; }
+    if (r * gap >= 24 && r - lastR >= 12) { svg += `<text class="yr" x="${c}" y="${(c - r).toFixed(1)}">${esc(name)}</text>`; lastR = r; }
   }
   svg += `<path class="band" id="band"/><circle class="front" id="front" cx="${c}" cy="${c}" r="0"/>`;
   const fs = small ? 11 : 12;
   if (!EAR.sectors.length) {
     // laid out by time of year until the stations exist: the months take the place of the station names
-    for (let m = 0; m < 12; m++) {
-      const a = 8 + 344 * m / 12, [x0, y0] = P(R1 + 2, a), [x1, y1] = P(R1 + 7, a);
+    for (const [a, mid, name] of rim()) {
+      const [x0, y0] = P(R1 + 2, a), [x1, y1] = P(R1 + (name || !EAR.year ? 7 : 4.5), a);
       svg += `<path class="tick" d="M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}"/>`;
-      if (m % 3 === 0) {
-        const [x, y] = P(R1 + 18, a + 344 / 24);
-        svg += `<text class="mon" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${esc(new Date(2000, m).toLocaleDateString(LANG, { month: 'short' }))}</text>`;
+      if (name) {
+        const [x, y] = P(R1 + 18, mid);
+        svg += `<text class="mon" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${esc(name)}</text>`;
       }
     }
   }
@@ -3323,7 +3354,7 @@ function morph() {
 function paintHub() {
   const hub = $('#hub');
   if (!hub || !EAR) return;
-  if (E.T !== Infinity) { hub.dataset.u = ''; hub.className = 'hub'; hub.innerHTML = `<b class="num">${yearOf(Math.min(E.T, EAR.span[1]))}</b>`; return; }
+  if (E.T !== Infinity) { hub.dataset.u = ''; hub.className = 'hub'; hub.innerHTML = `<b class="num">${EAR.year ? monthName(monthDay(Math.min(E.T, EAR.span[1] - 1e-4))[0]) : yearOf(Math.min(E.T, EAR.span[1]))}</b>`; return; }
   const p = E.hover?.s || (EAR.pics ? null : cur());
   const u = p && (EAR.pics ? (EAR.pics[p.vid] ? appPic(EAR.pics[p.vid], 300) : '') : px(cover(p, 300)));
   if (u) {
@@ -3432,7 +3463,7 @@ function bindDisc(box) {
 function replay(ms) {
   if (E.anim) return stopReplay();
   if (!E.geo || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { paintDisc(); return; }
-  const [t0, t1] = EAR.span, D = ms || Math.min(12000, 1100 * (t1 - t0)), start = performance.now();
+  const [t0, t1] = EAR.span, D = ms || (EAR.year ? 7000 : Math.min(12000, 1100 * (t1 - t0))), start = performance.now();
   hoverDot(null);
   $('.replay')?.classList.add('on');
   const front = $('#front');
@@ -3630,8 +3661,9 @@ async function act(k, btn) {
     location.href = '/login';
   }
   else if (k === 'replay') replay();
-  else if (k === 'grelabel' && GUEST) { btn.disabled = true; await makeCard(GUEST.link, true); }
+  else if (k === 'grelabel' && GUEST) { btn.disabled = true; await makeCard(GUEST.link, true, false, !!GUEST.year); }
   else if (k === 'gnew') leaveGuest();
+  else if (k === 'gyear' && GUEST) seeYear(btn);
   else if (k === 'follow' && GUEST) follow(btn);
   else if (k === 'vslink' && GUEST) vsLink(btn);
   else if (k === 'vsjump') $('.g-vs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

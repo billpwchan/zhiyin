@@ -1076,6 +1076,7 @@ def _why(e: netease.Unreadable, lang: str) -> str:
 class CardReq(BaseModel):
     link: Annotated[str, Field(max_length=2000)]
     again: bool = False
+    year: bool = False   # only the songs liked this year (cards.the_year)
 
 
 @app.post("/api/card/make")
@@ -1084,18 +1085,22 @@ def card_make(b: CardReq, request: Request):
     ref = _ref_cookie(request)
     if not _within("card", _ip(request), *cards.MAKES):
         raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", lang))
-    store.count("card_try", ref)
+    if not b.year:   # the year is a second look at a record already counted
+        store.count("card_try", ref)
     tl = i18n.reader.set(lang)
     try:
-        rec = cards.make(b.link, lang, b.again)
+        rec = cards.make(b.link, lang, b.again, b.year)
     except netease.Unreadable as e:
         store.count(f"card_{e.why}", ref)
         raise HTTPException(422, _why(e, lang)) from None
     finally:
         i18n.reader.reset(tl)
-    store.count("card_made", ref)
-    if rec["label"]:
-        store.count("card_named", ref)
+    if b.year:
+        store.count("card_year", ref)
+    else:
+        store.count("card_made", ref)
+        if rec["label"]:
+            store.count("card_named", ref)
     return _for_reader(rec, lang)
 
 
@@ -1133,7 +1138,7 @@ async def card_share(request: Request, token: str = ""):
             raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", d["lang"]))
         c, nonce, uid = d, d["nonce"], None
     out = cards.save(img, c["label"], c["lang"], c["n"], c["since"], uid, nonce, c.get("roast") or None, c.get("pop"),
-                     c.get("line"))
+                     c.get("line"), c.get("year"))
     store.count("card_shared", _ref_of_user() if uid else _ref_cookie(request))
     return {"url": f"{google.public_url()}/c/{out['id']}", **out}
 
@@ -1232,7 +1237,10 @@ def card_page(cid: str, request: Request):
     if c:
         cl = c["lang"] or lang
         title = i18n.typeset(c["label"], cl) or i18n.tr("我的知音唱片", cl)   # as the card itself shows it
+        if c.get("year"):
+            title = i18n.tr("我的 {y}：{l}", cl, y=c["year"], l=title)
         text = (f'{i18n.tr("「{r}」", cl, r=i18n.typeset(c["roast"], cl))}{i18n.tr("让 Claude 也锐评一下你的歌单。", cl)}' if c.get("roast")
+                else i18n.tr("{y} 年喜欢了 {n} 首，每一圈是一个月。做一张你自己的。", cl, n=c["n"], y=c["year"]) if c.get("year")
                 else i18n.tr("{n} 首喜欢，{y} 年至今，每一圈是一年。做一张你自己的。", cl, n=c["n"], y=c["since"]) if c["since"]
                 else i18n.tr("{n} 首喜欢，每一圈是一年。做一张你自己的。", cl, n=c["n"]))
         if c.get("line") and not c.get("roast"):

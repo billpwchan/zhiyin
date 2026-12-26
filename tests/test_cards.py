@@ -366,7 +366,7 @@ def test_a_card_becomes_a_short_link_for_one_friend_and_nothing_else(monkeypatch
     assert re.fullmatch(cards.VS_ID, vid) and "ref=vs" in url
     assert c.post("/api/card/vs", json={"token": tok}).json()["url"] == url   # the same card, the same link
     assert c.get(f"/api/card/vs/{vid}").json() == {"label": "大众情歌的老主顾", "roast": "r", "pop": 100, "n": 200,
-                                                   "since": 2020, "lang": "zh-Hans"}
+                                                   "since": 2020, "lang": "zh-Hans", "year": None}
     assert c.post("/api/card/vs", json={"token": tok[:-1] + ("1" if tok.endswith("0") else "0")}).status_code == 403
     follow = cards.sign({"key": "163:1", "exp": time.time() + 60})   # a stations proof is not a card
     assert c.post("/api/card/vs", json={"token": follow}).status_code == 403
@@ -549,3 +549,54 @@ def test_a_listeners_own_card_page_opens_with_the_portraits_headline():
     c = cards.save(_jpeg(), "方大同和 Gareth.T 的常客", "zh-Hant", 856, 2016, "owner", None, line="5年換了5種主打語言，今年輪到日文")
     page = TestClient(server.app, headers={"Accept-Language": "zh-TW"}).get(f"/c/{c['id']}")
     assert 'content="「5 年換了 5 種主打語言，今年輪到日文」856 首喜歡' in page.text
+
+
+def test_the_songs_of_one_year_make_a_record_of_their_own(monkeypatch):
+    from datetime import date
+
+    from fastapi.testclient import TestClient
+    assert cards.the_year(date(2026, 12, 26)) == (2026, False) and cards.the_year(date(2027, 1, 1)) == (2026, True)
+    assert cards.the_year(date(2027, 2, 28)) == (2026, True) and cards.the_year(date(2027, 3, 1)) == (2027, False)
+    _fake(monkeypatch, 40)   # 39 of them liked in 2016, the last one in 2017
+    monkeypatch.setattr(cards, "the_year", lambda: (2016, True))
+    asked = []
+
+    def verdict(tracks, total, lang, app="163", year=None):
+        asked.append((len(tracks), total, year))
+        return f"{year or 'all'}", "roast"
+    monkeypatch.setattr(cards, "verdict", verdict)
+    c = TestClient(server.app, headers={"accept-language": "zh-CN"})
+    link = "https://music.163.com/playlist?id=9001"
+    whole = c.post("/api/card/make", json={"link": link}).json()
+    assert whole["year"] is None and whole["n"] == 40 and whole["one"] == {"year": 2016, "n": 39, "over": True, "few": False}
+    rec = c.post("/api/card/make", json={"link": link, "year": True}).json()
+    assert (rec["label"], rec["year"], rec["n"], rec["list"]) == ("2016", 2016, 39, whole["list"])
+    assert asked == [(40, 40, None), (39, 39, 2016)]   # each is named by its own songs, and once
+    assert rec["span"] == [2016, 2017] and all(2016 < s[5] < 2017 for s in rec["songs"])
+    first = min(rec["songs"], key=lambda s: s[5])   # liked on January 19: the first ring, a little past halfway round
+    assert int((first[5] - 2016) * 12) == 0 and 8 + 344 * 18 / 31 < first[7] < 8 + 344 * 19 / 31
+    assert {f["key"] for f in rec["facts"]} >= {"pop", "month", "artist", "first"}
+    assert all("2017" not in f["text"] for f in rec["facts"])
+    # its picture gets a page that says which year it was, and a friend is told no year their likes began
+    d = cards.unsign(rec["token"])
+    assert d["year"] == 2016 and d["since"] == 0
+    r = c.post(f"/api/card/share?token={rec['token']}", content=_jpeg(), headers={"content-type": "image/jpeg"}).json()
+    assert "<meta property=\"og:title\" content=\"我的 2016：2016\">" in c.get(f"/c/{r['id']}", headers={"accept-language": "zh-CN"}).text
+
+
+def test_a_year_with_few_songs_or_no_dates_stays_with_the_whole_list(monkeypatch):
+    monkeypatch.setattr(cards, "verdict", lambda *a, **k: ("名字", "一句"))
+    _fake(monkeypatch, 40)
+    monkeypatch.setattr(cards, "the_year", lambda: (2017, False))
+    rec = cards.make("https://music.163.com/playlist?id=9002", "zh-Hans", year=True)
+    assert rec["year"] is None and rec["n"] == 40 and rec["one"] == {"year": 2017, "n": 1, "over": False, "few": True}
+
+
+def test_the_likes_of_one_day_run_along_the_ring_in_the_order_they_were_made():
+    tracks = [{"rank": i, "vid": f"n{i}", "ll": None, "title": f"S{i}", "artists": [{"name": "A"}], "dur": 200, "year": 2020,
+               "liked_est": "2026-02-01", "source": "163", "long": False} for i in range(200)]
+    rec = ear.from_tracks(tracks, "zh-Hans", year=2026)
+    at = [(s[5], s[7]) for s in rec["songs"]]
+    assert at == sorted(at) and [s[0] for s in rec["songs"]][0] == "n199"   # newest first as read, oldest first on the ring
+    assert all(int((t - 2026) * 12) == 1 for t, _ in at)     # February, not the last of January
+    assert max(a for _, a in at) < 8 + 344 / 31 + .01        # all within the first of the month

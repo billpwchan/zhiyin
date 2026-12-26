@@ -184,11 +184,14 @@ def build() -> dict:
             "center": center(mine, tags), "label": label(), "built": time.time()}
 
 
-def from_tracks(tracks: list[dict], lang: str, released: bool = False) -> dict:
+def from_tracks(tracks: list[dict], lang: str, released: bool = False, year: int | None = None) -> dict:
     """The record of likes kept somewhere else (library.app_likes), drawn as a new listener's is before their stations
     exist: ring by year, angle by the time of year of the like. `released`: QQ Music shows nobody when a song was
     liked, and a playlist's order says nothing of it either, so each song sits where it came out (undated ones are
-    left off)."""
+    left off). `year`: every song was liked in it, and the record is that year's own: a ring per month, the angle the
+    day of the month."""
+    if year:
+        return _one_year(tracks, lang, year)
     out = sorted((t for t in tracks if t.get("released")), key=lambda t: t["released"], reverse=True) if released else []
     released = bool(out)
     if released:
@@ -202,6 +205,56 @@ def from_tracks(tracks: list[dict], lang: str, released: bool = False) -> dict:
             "facts": facts(tracks, ts, {t["vid"]: "none" for t in tracks}, {}, tags, real, lang, released=released),
             "real_dates": real, "dates": "released" if released else "liked", "stage": "library",
             "center": center(tracks, tags), "label": None, "built": time.time()}
+
+
+def _one_year(tracks: list[dict], lang: str, year: int) -> dict:
+    """A year goes round twelve times, so its songs lie along one groove from January outwards. The likes of one day
+    share that day's few degrees, first to last: a night of liking shows as a run, not as one dot."""
+    days = defaultdict(list)
+    for t in reversed(tracks):   # newest first as they come
+        days[t["liked_est"]].append(t)
+    songs, months = [], defaultdict(list)
+    for day, ts in days.items():
+        m, d = int(day[5:7]), int(day[8:10])
+        for i, t in enumerate(ts):
+            into = (d - 1 + min(.98, max(.02, (i + .5) / len(ts)))) / 31
+            s = _song(t, year, "none", TOP_GAP / 2 + (360 - TOP_GAP) * into, (set(), set()))
+            s[5] = round(year + (m - 1 + into) / 12, 6)   # the page reads month and day back from it
+            songs.append(s)
+        months[m] += ts
+    tags = {t["vid"]: {"year": t["year"]} for t in tracks if t.get("year")}
+    return {"songs": songs, "sectors": [], "span": [year, year + 1], "eras": [], "facts": _year_facts(tracks, months, days, lang),
+            "real_dates": True, "dates": "liked", "stage": "library", "center": center(tracks, tags), "label": None, "built": time.time()}
+
+
+def _year_facts(tracks, months, days, lang) -> list[dict]:
+    def tr(text, **kw):
+        return i18n.tr(text, lang, **kw)
+
+    def on(day):
+        d = date(*(int(x) for x in day.split("-")))
+        return {"m": d.month, "d": d.day, "day": f"{d:%B} {d.day}"}
+    out = []
+    m, ts = max(months.items(), key=lambda x: (len(x[1]), x[0]))
+    if len(months) > 1:
+        out.append({"key": "month", "lead": tr("{n} 首", n=len(ts)), "text": tr("{m} 月点得最多。", m=m, month=date(2000, m, 1).strftime("%B")), "vids": [t["vid"] for t in ts]})
+    by = defaultdict(list)
+    for t in tracks:
+        if t["artists"]:
+            by[t["artists"][0]["name"]].append(t["vid"])
+    if by:
+        name, vids = max(by.items(), key=lambda x: len(x[1]))
+        if len(vids) >= 3:
+            out.append({"key": "artist", "lead": tr("{n} 首", n=len(vids)), "text": tr("这一年点得最多的是{name}。", name=i18n.script(name, lang)), "vids": vids})
+    day, ts = max(days.items(), key=lambda x: (len(x[1]), x[0]))
+    if len(ts) >= 5 and len(days) > 1:
+        out.append({"key": "day", "lead": tr("{n} 首", n=len(ts)), "text": tr("都是 {m} 月 {d} 日那一天点的。", **on(day)), "vids": [t["vid"] for t in ts]})
+    old = min((t for t in tracks if t.get("year", 0) > 1950), key=lambda t: t["year"], default=None)
+    if old:
+        out.append({"key": "oldest", "lead": f"{old['year']}", "text": tr("这一年喜欢上的最老的一首：《{title}》。", title=old["title"]), "vids": [old["vid"]]})
+    first = tracks[-1]
+    out.append({"key": "first", "lead": tr("{m} 月 {d} 日", **on(first["liked_est"])), "text": tr("这一年的第一首是《{title}》。", title=first["title"]), "vids": [first["vid"]]})
+    return out
 
 
 def center(tracks, tags) -> int | None:
