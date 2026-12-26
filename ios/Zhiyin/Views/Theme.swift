@@ -38,16 +38,16 @@ struct Press: ButtonStyle {
 
 struct MainButton: View {
     let title: LocalizedStringKey, glyph: Glyph
-    var strong = true
+    var strong = true, bare = false       // bare: the sign alone, where there is no room for the word
     let act: () -> Void
 
     var body: some View {
         Button(action: act) {
-            HStack(spacing: 8) { GlyphView(glyph, 17); Text(title).font(.zy(16, .semibold)) }
-                .padding(.leading, 15).padding(.trailing, 19).frame(height: 46)
+            HStack(spacing: 8) { GlyphView(glyph, 17); if !bare { Text(title).font(.zy(16, .semibold)).lineLimit(1).fixedSize() } }
+                .padding(.leading, 15).padding(.trailing, bare ? 15 : 19).frame(height: 46)
                 .foregroundStyle(strong ? Color.ground : Color.ink)
                 .background(strong ? Color.paper : Color.fill, in: .rect(cornerRadius: 9))
-        }.buttonStyle(Press())
+        }.buttonStyle(Press()).accessibilityLabel(Text(title))
     }
 }
 

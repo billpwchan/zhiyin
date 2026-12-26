@@ -104,23 +104,6 @@
     }
    }
   },
-  "《%@》不会再出现": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "《%@》不會再出現"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "“%@” won’t come up again"
-     }
-    }
-   }
-  },
   "Apple Music 里没有《%@》，换下一首": {
    "extractionState": "manual",
    "localizations": {

@@ -60,18 +60,7 @@ struct MusicView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) { ForEach(shelf.lanes) { KindTile(lane: $0) } }.padding(.horizontal, 20)
             }.padding(.top, 18)
-            HStack(spacing: 10) {
-                MainButton(title: "播放", glyph: .play) { Player.shared.play(flat, src: "station") }
-                MainButton(title: "随机", glyph: .mix, strong: false) { Player.shared.play(Mix.ordered(flat), src: "station") }
-                Spacer()
-                Menu {
-                    Picker("排序", selection: $order) { Text("按时间").tag(Order.time); Text("按歌手").tag(Order.artist); Text("常听").tag(Order.plays) }
-                } label: {
-                    HStack(spacing: 3) { Text(order == .time ? "按时间" : order == .artist ? "按歌手" : "常听").font(.zy(15)); GlyphView(.down, 14, pen: 2.2) }.foregroundStyle(Color.ink2).frame(height: 44)
-                }
-                Button { step(density == 3 ? -3 : 1) } label: { GlyphView(Self.glyphs[density], 22).foregroundStyle(Color.ink2).frame(width: 40, height: 44).contentShape(.rect) }
-                    .buttonStyle(Press()).padding(.trailing, -8).accessibilityLabel(Text("一行放几首"))
-            }.padding(.horizontal, 20).padding(.top, 24)
+            ViewThatFits(in: .horizontal) { controls(false); controls(true) }.padding(.horizontal, 20).padding(.top, 24)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(Self.tongues, id: \.0) { k, name in
@@ -83,6 +72,21 @@ struct MusicView: View {
                 }.padding(.horizontal, 14)
             }.padding(.top, 12)
             if flat.isEmpty, shelf.stage == .ready { Text("这里还没有歌").font(.zy(16)).foregroundStyle(Color.ink2).padding(20) }
+        }
+    }
+
+    private func controls(_ tight: Bool) -> some View {
+        HStack(spacing: 10) {
+            MainButton(title: "播放", glyph: .play) { Player.shared.play(flat, src: "station") }
+            MainButton(title: "随机", glyph: .mix, strong: false, bare: tight) { Player.shared.play(Mix.ordered(flat), src: "station") }
+            Spacer(minLength: 0)
+            Menu {
+                Picker("排序", selection: $order) { Text("按时间").tag(Order.time); Text("按歌手").tag(Order.artist); Text("常听").tag(Order.plays) }
+            } label: {
+                HStack(spacing: 3) { Text(order == .time ? "按时间" : order == .artist ? "按歌手" : "常听").font(.zy(15)).lineLimit(1).fixedSize(); GlyphView(.down, 14, pen: 2.2) }.foregroundStyle(Color.ink2).frame(height: 44)
+            }
+            Button { step(density == 3 ? -3 : 1) } label: { GlyphView(Self.glyphs[density], 22).foregroundStyle(Color.ink2).frame(width: 40, height: 44).contentShape(.rect) }
+                .buttonStyle(Press()).padding(.trailing, -8).accessibilityLabel(Text("一行放几首"))
         }
     }
 

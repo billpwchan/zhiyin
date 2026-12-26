@@ -194,7 +194,7 @@ final class Player {
     /// The same, said of any song in a list: it leaves what is coming too.
     func dismiss(_ s: Song) {
         if s == current, started { return refuse() }
-        let list = queue, c = current
+        let list = queue, c = current, theirs = shelf.isLiked(s)
         shelf.hide(s, true)
         if s == c {                                  // waiting there, never pressed
             queue.remove(at: index); index = min(index, max(0, queue.count - 1))
@@ -204,7 +204,7 @@ final class Player {
             queue.removeAll { $0 == s }; index = c.flatMap { queue.firstIndex(of: $0) } ?? 0
             if started { now.follow(Array(upcoming)) }
         }
-        say(String(localized: "《\(s.name)》不会再出现")) { [weak self] in
+        say(theirs ? String(localized: "《\(s.name)》先不放了") : String(localized: "《\(s.name)》不再推荐")) { [weak self] in
             guard let self else { return }
             shelf.hide(s, false)
             guard let c, current == c || s == c && !started, let i = list.firstIndex(of: c) else { return }

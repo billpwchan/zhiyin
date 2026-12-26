@@ -22,6 +22,15 @@ final class Walk: XCTestCase {
     @MainActor private func press(_ names: String...) { app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch.tap() }
     @MainActor private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
+    /// The first kind of music on the page, wherever this phone puts it.
+    @MainActor private func kind() { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "东京律动")).firstMatch.tap() }
+    /// Two fingers on a song in the open part of the page, never on the bar below.
+    @MainActor private func pinch(_ by: CGFloat) {
+        let h = app.frame.height
+        let r = app.buttons.allElementsBoundByIndex.first { let f = $0.frame; return f.minY > h * 0.2 && f.maxY < h * 0.78 && f.minX >= 0 && f.width > 30 && f.height > 30 }
+        r?.pinch(withScale: by, velocity: by < 1 ? -2 : 3)
+    }
+
     @MainActor func testPages() {
         open(); continueAfterFailure = true
         shot("01-today", after: 6)
@@ -29,12 +38,12 @@ final class Walk: XCTestCase {
         app.swipeUp(); shot("03-today-end", after: 2)
         tab(1); shot("04-music", after: 2.5)
         app.swipeUp(); shot("05-music-down", after: 2)
-        app.pinch(withScale: 0.5, velocity: -2); shot("06-music-5", after: 1.5)
-        app.pinch(withScale: 0.5, velocity: -2); shot("07-music-9", after: 1.5)
-        app.pinch(withScale: 2.4, velocity: 3); app.pinch(withScale: 2.4, velocity: 3); app.pinch(withScale: 2.4, velocity: 3); shot("08-music-rows", after: 1.5)
-        app.pinch(withScale: 0.5, velocity: -2)
+        pinch(0.5); shot("06-music-5", after: 1.5)
+        pinch(0.5); shot("07-music-9", after: 1.5)
+        for _ in 0 ..< 3 { pinch(2.4) }; shot("08-music-rows", after: 1.5)
+        pinch(0.5)
         tab(1); shot("09-music-top", after: 1.2)
-        at(0.2, 0.26).tap(); shot("10-kind", after: 2)
+        kind(); shot("10-kind", after: 2)
         at(0.0, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5)); shot("11-back", after: 1)
         XCTAssertFalse(has("返回", "Back"), "a swipe from the edge goes back")
         tab(2); shot("12-search", after: 1.5)
@@ -54,14 +63,14 @@ final class Walk: XCTestCase {
         let rows = app.buttons.allElementsBoundByIndex.filter { let f = $0.frame; return f.minY > 420 && f.maxY < 690 && f.minX >= 0 && f.width > 90 }
         for r in rows.prefix(6) { print("WORDS", r.elementType.rawValue, r.label.prefix(30), r.frame) }
         if let r = rows.first { r.pinch(withScale: 0.4, velocity: -2); shot("41-closer", after: 1.5); r.pinch(withScale: 2.6, velocity: 3); shot("42-apart", after: 1.5) }
-        at(0.2, 0.26).tap(); shot("43-kind", after: 2)
+        kind(); shot("43-kind", after: 2)
         XCTAssert(has("返回", "Back"), "opened a kind")
         for (i, y) in [0.72, 0.5].enumerated() {
-            if i > 0, !has("返回", "Back") { at(0.2, 0.26).tap(); Thread.sleep(forTimeInterval: 1.5) }
+            if i > 0, !has("返回", "Back") { kind(); Thread.sleep(forTimeInterval: 1.5) }
             at(0.005, y).press(forDuration: 0.05, thenDragTo: at(0.9, y)); shot("44-back\(i)", after: 1.2)
             XCTAssertFalse(has("返回", "Back"), "a swipe from the edge goes back at \(y)")
         }
-        at(0.2, 0.26).tap(); Thread.sleep(forTimeInterval: 1.5)
+        kind(); Thread.sleep(forTimeInterval: 1.5)
         at(0.8, 0.45).press(forDuration: 0.05, thenDragTo: at(0.2, 0.45)); Thread.sleep(forTimeInterval: 0.6)
         at(0.3, 0.45).press(forDuration: 0.05, thenDragTo: at(0.8, 0.45)); shot("45-shelf", after: 1.2)
         XCTAssert(has("返回", "Back"), "covers scroll back without leaving the page")

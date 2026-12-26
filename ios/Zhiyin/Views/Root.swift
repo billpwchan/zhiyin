@@ -9,7 +9,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             if shelf.stage == .signedOut { WelcomeView().transition(.opacity) } else { app }
-            VStack { Spacer(); Said().padding(.bottom, player.isOpen || shelf.stage == .signedOut ? 40 : 140) }
+            VStack { Spacer(); Said().padding(.bottom, player.isOpen || shelf.stage == .signedOut ? 40 : Bar.height + (player.needsWindow ? Mini.window : Mini.height) + 18) }
         }
         .environment(way).buttonStyle(Press())
         .animation(.easeOut(duration: 0.25), value: shelf.stage == .signedOut)
@@ -84,7 +84,7 @@ struct Bar: View {
 
 /// The song playing, one line high; YouTube's window needs its two hundred points while it plays.
 struct Mini: View {
-    static let height: CGFloat = 64
+    static let height: CGFloat = 64, window: CGFloat = 216       // nothing may lie over YouTube's picture
     @State private var drag: CGFloat = 0
     private var player: Player { .shared }
 
@@ -101,7 +101,7 @@ struct Mini: View {
                 Spacer(minLength: 0)
                 if !video { HStack(spacing: 0) { buttons } }
             }
-            .padding(8).frame(height: video ? 216 : Self.height)
+            .padding(8).frame(height: video ? Self.window : Self.height)
             .background { RoundedRectangle(cornerRadius: 11).fill(Color.raised) }
             .overlay(alignment: .bottom) {
                 GeometryReader { box in Capsule().fill(Color.white.opacity(0.5)).frame(width: box.size.width * min(1, player.elapsed / max(1, player.length)), height: 2) }
