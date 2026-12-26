@@ -340,7 +340,7 @@ const songMenu = (s, at) => menu([
   s.al?.[1] && { t: t('专辑：{s}', { s: s.al[0] }), href: `#/album/${s.al[1]}` },
   { t: t('在 YouTube Music 里打开'), href: `https://music.youtube.com/watch?v=${s.v}`, out: 1 },
   { t: t('复制链接'), do: () => navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${s.v}`).then(() => toast(t('已复制'))) }, '-',
-  { t: t('不想听'), do: () => { if (s === cur()) return refuse(); hide(s, true); toast(t('《{s}》不会再出现', { s: name(s)[0] }), [t('撤销'), () => hide(s, false)]); } },
+  { t: t('不想听'), do: () => dismiss(s) },
 ], at);
 const acctMenu = (at) => menu([
   { t: t('你的耳朵'), href: '/#ear' }, { t: t('导入和设置'), href: '/' }, UID === 'owner' && { t: t('后台'), href: '/admin' }, '-',
@@ -382,6 +382,13 @@ function step(n, from = n > 0 ? 'next' : 'prev') {
 function toggle() { if (!ready || !cur()) return; if (playing) yt.pauseVideo(); else yt.playVideo(); setPlaying(!playing); }
 function setPlaying(p) { if (playing === p && $('#pp').dataset.p === String(p)) return; playing = p; document.body.classList.toggle('playing', p); $('#pp').innerHTML = p ? I.pause : I.play; $('#pp').dataset.p = p; $('#pp').ariaLabel = p ? t('暂停') : t('播放'); if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'playing' : 'paused'; }
 function putNext(s) { if (!Q.list.length) return play([s]); const now = cur(); Q.list = Q.list.filter((x) => x !== s || x === now); Q.i = Q.list.indexOf(now); if (s !== now) Q.list.splice(Q.i + 1, 0, s); toast(t('下一首放《{s}》', { s: name(s)[0] })); under(); }
+/* The same, said of any song in a list: it leaves what is coming too. */
+function dismiss(s) {
+  if (s === cur()) return refuse();
+  const now = cur(), was = [...Q.list], own = liked(s), put = (l) => { Q.list = l; Q.i = Math.max(0, l.indexOf(now)); under(); };
+  hide(s, true); if (was.includes(s)) put(was.filter((x) => x !== s));
+  toast(own ? t('《{s}》先不放了', { s: name(s)[0] }) : t('《{s}》不再推荐', { s: name(s)[0] }), [t('撤销'), () => { hide(s, false); if (was.includes(s) && cur() === now) put(was); }]);
+}
 function refuse() {
   const s = cur(), at = Q.i, was = [...Q.list], own = liked(s); if (!s) return;
   hide(s, true); step(1); const now = cur(); Q.list = Q.list.filter((x, i) => i <= at || x !== s); Q.i = Q.list.indexOf(now);
