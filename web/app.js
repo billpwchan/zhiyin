@@ -2380,14 +2380,56 @@ function cardLinkHTML(l) {
       <button class="tb" data-k="unlink">${t('收回')}</button></div>`
     : `<button class="tb" data-k="cardlink">${I.link}<span>${t('生成链接')}</span></button>`;
 }
+async function drawCard() {
+  const cv = await cardCanvas();
+  const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+  return { blob, file: new File([blob], 'zhiyin.png', { type: 'image/png' }), cv, url: URL.createObjectURL(blob) };
+}
+// On a phone a record made from a link is its picture: the finished thing to keep or send stands where the name and
+// the button to it would. It is drawn once for each record, name and language.
+const picHere = () => !!guest() && EAR === guestEar && matchMedia('(pointer: coarse) and (max-width: 640px)').matches;
+const picKey = () => [LANG, GUEST.token, EAR.label, EAR.roast, EAR.year].join('\n');
+const picHeld = () => INAPP || (!/iP(hone|od|ad)|Android/.test(navigator.userAgent) && !navigator.canShare);   // nothing but a long press saves it there
+let pic = null;
+async function showPic() {
+  const k = picKey(), put = () => { const i = $('.g-pic img'); if (!i || pic?.k !== k || !pic.src) return; i.onload = () => i.classList.add('in'); if (i.getAttribute('src') !== pic.src) i.src = pic.src; };
+  if (pic?.k === k) return put();
+  const mine = pic = { k };
+  try {
+    const c = await drawCard();
+    if (pic !== mine) return URL.revokeObjectURL(c.url);
+    card = Object.assign(mine, c);
+    mine.src = INAPP ? await addressOf(c.cv) || c.url : c.url;
+    put();
+  } catch {
+    if (pic === mine) { pic = null; picFailed = k; renderEar(); }   // the name, the roast and the button come back
+  }
+}
+let picFailed = '';
+// A long press is how a picture is kept in these apps; nothing says so but the finger staying on it.
+document.addEventListener('touchstart', (e) => {
+  if (!e.target.closest?.('.g-pic img, .sc-img')) return;
+  const off = () => { clearTimeout(t0); for (const x of ['touchend', 'touchmove']) removeEventListener(x, off, true); };
+  const t0 = setTimeout(() => { off(); ev('share_hold'); }, 550);
+  for (const x of ['touchend', 'touchmove']) addEventListener(x, off, true);
+}, { passive: true });
+async function savePic() {
+  if (!card) return;
+  // iPhones keep a picture through the share sheet (a download goes to Files, where nobody looks); elsewhere it downloads
+  if (/iP(hone|od|ad)/.test(navigator.userAgent) && navigator.canShare?.({ files: [card.file] })) {
+    try { await navigator.share({ files: [card.file] }); ev('share_send'); } catch { /* closed */ }
+    return;
+  }
+  Object.assign(document.createElement('a'), { href: card.url, download: 'zhiyin.png' }).click();
+  ev('share_save');
+}
 async function shareCard(btn) {
   btn.disabled = true;
   try {
-    const cv = await cardCanvas();
-    const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
-    if (card?.url) URL.revokeObjectURL(card.url);
-    const file = new File([blob], 'zhiyin.png', { type: 'image/png' });
-    card = { blob, file, cv, url: URL.createObjectURL(blob) };
+    const c = await drawCard();
+    if (card?.url && card !== pic) URL.revokeObjectURL(card.url);
+    card = c;
+    const { cv, file } = c;
     const d = $('#shareD');
     const coarse = matchMedia('(pointer: coarse)').matches;
     const phone = !INAPP && navigator.canShare?.({ files: [file] }) && coarse;
@@ -2410,14 +2452,16 @@ async function shareCard(btn) {
   } catch { toast(t('图片没做出来，再试一次')); }
   btn.disabled = false;
 }
-async function holdable(cv) {
+async function addressOf(cv) {
   try {
     const jpg = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.9));
     const r = await fetch('/api/card/tmp', { method: 'POST', body: jpg, headers: { 'Content-Type': 'image/jpeg' } });
-    const u = r.ok && (await r.json()).url;
-    const img = $('#shareD .sc-img');
-    if (u && img && card?.cv === cv) { img.src = u; ev('share_hold'); }
-  } catch { /* the blob picture stays: most browsers save it anyway */ }
+    return r.ok ? (await r.json()).url : null;
+  } catch { return null; }   // the blob picture stays: most browsers save it anyway
+}
+async function holdable(cv) {
+  const u = await addressOf(cv), img = $('#shareD .sc-img');
+  if (u && img && card?.cv === cv) img.src = u;
 }
 async function makeLink(b) {
   b.disabled = true;
@@ -2564,8 +2608,9 @@ function vsLines(me, peer) {
   return out;
 }
 const vsCard = (who, d, roast) => `<div class="vs-c"><p class="k">${who}</p><p class="nm">${esc(d.label || t('还没有名字'))}</p>${roast && d.roast ? `<p class="rs">${esc(d.roast)}</p>` : ''}<p class="mt num">${esc(vsMeta(d))}</p></div>`;
+let guestEar = null;
 function useGuest(fresh) {
-  EAR = earOf(GUEST);
+  EAR = guestEar = earOf(GUEST);
   earFailed = false;
   if (fresh) earRevealed = false;   // a new record grows in once, as a new listener's does
 }
@@ -2656,12 +2701,24 @@ async function seeYear(btn) {
 }
 
 function guestNextHTML() {
-  const follow = followHTML();
+  const follow = followHTML(), other = `<button class="tb" data-k="gnew">${I.swap}<span>${t('换一份歌单')}</span></button>
+      ${follow ? '' : `<button class="tb" data-k="jyt">${I.go}<span>${t('用 YouTube Music 里的喜欢')}</span></button>`}`;
+  if (!VS && picShown()) return `${follow}<section class="sec g-next"><div class="g-acts">${other}</div></section>`;   // sending it is under the picture
   return `${VS ? vsHTML() : ''}<section class="sec g-next"><h2>${VS ? t('把结果发给 TA') : GUEST.pop != null ? t('发给朋友，看谁更大众') : t('发给朋友，比比谁的歌更老')}<small>${t('朋友点开链接、贴上自己的歌单，两张就并排比一比。')}</small></h2>
     <div class="g-acts"><button class="btn" data-k="vslink">${I.share}<span>${VS ? t('发给 TA') : t('发给朋友比一比')}</span></button>
-      <button class="tb" data-k="gnew">${I.swap}<span>${t('换一份歌单')}</span></button>
-      ${follow ? '' : `<button class="tb" data-k="jyt">${I.go}<span>${t('用 YouTube Music 里的喜欢')}</span></button>`}</div>
+      ${other}</div>
     <div class="vs-out" hidden><textarea readonly rows="3" aria-label="${t('发给朋友的话')}"></textarea></div></section>${follow}`;
+}
+
+const picShown = () => picHere() && EAR.list.length > 0 && picFailed !== picKey();
+function picHTML() {
+  return `<h1 class="vh">${esc(EAR.label || t('你的喜欢'))}</h1>
+    <div class="g-pic"><img width="1080" height="1440" alt="${esc([EAR.label, EAR.roast].filter(Boolean).join('。') || t('你的喜欢'))}"${pic?.k === picKey() && pic.src ? ` class="in" src="${pic.src}"` : ''}></div>
+    ${picHeld() ? `<p class="g-hold">${t('长按图片，保存或发给朋友')}</p>` : ''}
+    <div class="g-acts">${picHeld() ? '' : `<button class="btn" data-k="savepic">${I.save}<span>${t('保存图片')}</span></button>`}
+      ${VS ? '' : `<button class="tb" data-k="vslink">${I.share}<span>${t('发给朋友比一比')}</span></button>`}
+      <button class="tb ico" data-k="grelabel" title="${t('换个说法')}" aria-label="${t('换个说法')}">${I.refresh}</button></div>
+    ${VS ? '' : `<div class="vs-out" hidden><textarea readonly rows="3" aria-label="${t('发给朋友的话')}"></textarea></div>`}`;
 }
 
 async function vsText() {
@@ -3119,12 +3176,12 @@ function renderEar() {
     ${SAMPLE() && !g ? makerHTML() : ''}
     <header class="ear-hero">
       <div class="hero-t">
-        <h1 class="${naming ? 'sk' : ''}">${naming ? t('正在给你的口味起个名字') : name && g ? relabelable(name, 'grelabel') : name && !SAMPLE() ? relabelable(name) : esc(head || t('你的喜欢'))}</h1>
+        ${picShown() ? picHTML() : `<h1 class="${naming ? 'sk' : ''}">${naming ? t('正在给你的口味起个名字') : name && g ? relabelable(name, 'grelabel') : name && !SAMPLE() ? relabelable(name) : esc(head || t('你的喜欢'))}</h1>
         ${lede ? `<p class="lede${g && EAR.roast ? ' roast' : ''}">${g && EAR.roast ? `<span class="rk">${t('Claude 锐评')}</span>` : ''}${esc(lede)}</p>` : ''}
-        <div class="meta-row"><p class="meta-line num">${meta}</p>${canShare && !g ? `<button class="tb share" data-k="share">${I.share}<span>${t('分享')}</span></button>` : ''}</div>
+        <div class="meta-row"><p class="meta-line num">${meta}</p>${canShare && !g ? `<button class="tb share" data-k="share">${I.share}<span>${t('分享')}</span></button>` : ''}</div>`}
         ${g && EAR.via ? `<p class="g-via">${EAR.via.why === 'few' ? t('你的「我喜欢的音乐」歌太少，这张按你公开的歌单「{name}」画。', { name: esc(EAR.via.name) }) : t('你的「我喜欢的音乐」只有你自己看得到，这张按你公开的歌单「{name}」画。想换成喜欢的歌：网易云左上角 ≡ →「设置」→「消息和隐私」→「个人主页隐私设置」，把「我喜欢的音乐」改成公开，再贴一次。', { name: esc(EAR.via.name) })}</p>` : ''}
         ${g && VS && vsLines(mine(), VS).length ? `<button type="button" class="g-vsjump" data-k="vsjump">${esc(vsLines(mine(), VS)[0])}<span>${t('看对比')}</span></button>` : ''}
-        ${canShare && g ? `<div class="g-save"><button class="btn" data-k="share">${I.save}<span>${t('保存分享图')}</span></button><span>${t('图上带二维码，朋友扫一下就能锐评自己的')}</span></div>` : ''}
+        ${canShare && g && !picShown() ? `<div class="g-save"><button class="btn" data-k="share">${I.save}<span>${t('保存分享图')}</span></button><span>${t('图上带二维码，朋友扫一下就能锐评自己的')}</span></div>` : ''}
         ${g && songs ? yearHTML() : ''}
       </div>
       ${ears ? soundHTML(po) : `<div class="facts" id="facts">${EAR?.list.length ? factsHTML() : earFailed ? '' : skeleton}</div>`}
@@ -3152,6 +3209,7 @@ function renderEar() {
   $('.ear-wrap').scrollTop = keep;
   if (songs) mountDisc();
   if (g) earColors();
+  if (picShown()) showPic();
   paintNow();
   placeHost();
   if (full) loadQuality();
@@ -3626,6 +3684,7 @@ async function act(k, btn) {
   else if (k === 'nope' && p) nope(p);
   else if (k === 'hearmine' && p) hearMine(p);
   else if (k === 'share') shareCard(btn);
+  else if (k === 'savepic') savePic();
   else if (k === 'relabel') relabel(btn);
   else if (k === 'radio') { closeMenu(); continueFrom(null); }
   else if (k === 'lanenote') openLaneNote();

@@ -2,7 +2,7 @@
 
 ## 0.3.0 — 2026-11-09
 
-- A record can be sent to one friend to compare. "Send to a friend to compare" under a record made without signing in
+- A record can be sent to one friend to compare. "Compare with a friend" under a record made without signing in
   gives a short link with a line to send, copied and also shown on the page for apps that refuse the clipboard. The
   friend sees your name, roast and numbers above the box to paste theirs; once theirs is drawn, the two sit side by
   side with what tells them apart first (who is less mainstream, by how many points), then who started liking songs

@@ -104,11 +104,11 @@ ask for another. How many records an address made in the last ten minutes is cou
 If a NetEase 我喜欢的音乐 is visible only to its owner, or holds fewer than 20 songs, the record is drawn from that
 person's own largest public playlist instead (`netease.biggest_own`; the owner comes from the profile link or the
 `userid` in a shared playlist link), read the same way, and the page names the list it used. Inside apps that can't
-save a picture the page drew (WeChat, QQ, Weibo and the like), and in phone browsers that can't share files, opening the
-share picture (signed in or not) sends it to `/api/card/tmp`, which keeps it in `data/cards/tmp/` under a random name
+save a picture the page drew (WeChat, QQ, Weibo and the like) a finished record's picture, which such a phone shows first,
+and in them and in phone browsers that can't share files the share picture once it is opened (signed in or not), is sent to `/api/card/tmp`, which keeps it in `data/cards/tmp/` under a random name
 for 2 hours (the scheduler deletes it within 3, about every half hour, and the oldest go first past 200 MB in all), tied to no account or playlist,
 so it has an address to press and hold; how many an address saved in the last ten minutes is counted in memory only. The QR code
-drawn on every record points to `/card?ref=qr` and carries nothing about the person. "Send to a friend to compare"
+drawn on every record points to `/card?ref=qr` and carries nothing about the person. "Compare with a friend"
 (`/api/card/vs`, which takes the record's signed proof) keeps the name, roast, 大众度, number of liked songs and first
 year in `kv` (`vs:<id>`, the id derived from the proof, so asking again for the same proof gives the same link) until
 30 days after it was last asked for, swept by the scheduler; anyone with `/card?vs=<id>` can read those five. The friend's browser keeps them (localStorage `vs`, 30 days) to set beside their

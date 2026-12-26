@@ -481,6 +481,16 @@ img.lb { transform: scale(1.34); }
 .ear .g-save { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 22px; }
 .ear .g-save .btn { height: 44px; padding: 0 20px 0 16px; border-radius: 12px; }
 .ear .g-save > span { font-size: 13px; line-height: 1.5; color: var(--fg-3); }
+/* on a phone the picture itself comes first (picHTML): what is kept and sent is what they see */
+.ear .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ear .g-pic { width: min(100%, calc((100svh - 330px) * .75)); min-width: 270px; margin: 0 auto; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #0b0b0c; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 18px 50px -18px rgba(0, 0, 0, .8); }
+.ear .g-pic img { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .5s var(--ease); -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+.ear .g-pic img.in { opacity: 1; }
+.ear .g-pic:not(:has(img.in)) { background: #101012; animation: breathe 1.8s ease-in-out infinite alternate; }
+.ear .g-hold { margin: 14px 0 0; font-size: 14px; color: var(--fg-2); text-align: center; }
+.ear .g-pic ~ .g-acts { justify-content: center; margin-top: 16px; }
+.ear .g-pic ~ .g-acts > * { height: 44px; border-radius: 12px; }
+.ear .g-pic ~ .g-acts .ico { width: 44px; padding: 0; justify-content: center; }
 .ear .g-year { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; font-size: 13px; line-height: 1.5; color: var(--fg-3); }
 .ear .g-via { margin: 14px 0 0; max-width: 36em; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.7;
   color: var(--fg-2); background: rgba(255, 255, 255, .05); text-wrap: pretty; }

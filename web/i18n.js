@@ -169,7 +169,7 @@ const STRINGS = {
     "你和 TA": "You and them",
     "把结果发给 TA": "Send them the result",
     "发给 TA": "Send it to them",
-    "发给朋友比一比": "Send to a friend to compare",
+    "发给朋友比一比": "Compare with a friend",
     "朋友点开链接、贴上自己的歌单，两张就并排比一比。": "When your friend opens the link and pastes theirs, the two go side by side.",
     "发给朋友的话": "Message for your friend",
     "我画了一张歌单唱片，你也来一张，比比看：": "I made a record of my playlist. Make yours and let's compare: ",
