@@ -172,11 +172,12 @@ def adopt() -> int:
                       "liked_est": time.strftime("%Y-%m-%d", time.localtime(r["ts"]))})
     if not added:
         return 0
-    with LOCK:   # one may have been taken back while the others were looked up
+    with LOCK:   # one may have been taken back while the others were looked up, or put in by the heart given after it
         still = {r["vid"] for r in store.db().execute("select vid from feedback where uid=? and action='like'", (store.uid(),))}
-        added = [r for r in added if r["vid"] in still]
         lib = _whole()
         recs = lib.get("tracks", [])
+        have = {t[k] for t in recs for k in ("vid", "mv", "ll") if t.get(k)}
+        added = [r for r in added if r["vid"] in still and r["vid"] not in have]
         base = min((t["rank"] for t in recs), default=len(added))
         for j, r in enumerate(added):
             r["rank"] = base - len(added) + j

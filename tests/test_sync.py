@@ -1119,6 +1119,23 @@ def test_a_heart_taken_back_is_gone_for_good():
         assert c.post("/api/feedback", json={"vid": "a", "action": "like", **bad}).status_code == 422
 
 
+def test_two_hearts_at_once_put_a_song_in_once(monkeypatch):
+    from zhiyin import accounts, library
+    with store.as_user(accounts.create("twice")):
+        c = store.db()
+        c.execute("insert into feedback(ts, vid, title, artist, action, uid) values(?, 'heartheart2', 'T2', 'A', 'like', ?)", (time.time(), store.uid()))
+        c.commit()
+        nested = []
+
+        def about(vid):   # while one looks the song up, the other goes all the way through
+            if not nested:
+                nested.append(1)
+                assert library.adopt() == 1
+            return {"title": "T2", "artists": [{"name": "A", "id": None}], "type": "ATV"}
+        monkeypatch.setattr(library, "_about", about)
+        assert library.adopt() == 0 and [t["vid"] for t in library.load()] == ["heartheart2"]
+
+
 def test_what_youtube_said_is_gone_everywhere_after_the_deadline():
     from zhiyin import accounts
     uid = accounts.create("gone")
@@ -1371,7 +1388,7 @@ def test_a_job_still_running_for_a_deleted_account_leaves_nothing(monkeypatch):
 def test_people_looking_at_pages_take_turns(monkeypatch):
     import threading
     from zhiyin import ytm
-    monkeypatch.setattr(ytm, "RATE", 200)
+    monkeypatch.setattr(ytm, "RATE", 50)
     monkeypatch.setattr(ytm, "_bucket", [0.0, time.monotonic()])
     order = []
 
@@ -1385,12 +1402,17 @@ def test_people_looking_at_pages_take_turns(monkeypatch):
             list(ex.map(lambda _: one(), range(n)))
     crowd = threading.Thread(target=ask, args=("crowd", 60))
     crowd.start()
-    time.sleep(.05)
-    began = len(order)
-    ask("one", 3)
+    while len(order) < 3:
+        time.sleep(.001)
+    one = threading.Thread(target=ask, args=("one", 3))
+    one.start()
+    while "one" not in order and not any(w == "one" for w, _ in list(ytm._waiting)):   # counted from when they wait,
+        time.sleep(.001)                                                               # not from when a thread was asked for
+    began = min(len(order), order.index("one") if "one" in order else len(order))
+    one.join()
     crowd.join()
     assert order[began:].index("one") <= 3 and [i for i, w in enumerate(order) if w == "one"][-1] - began <= 12
-    assert not ytm._waiting
+    assert not [w for w, _ in ytm._waiting if w in ("crowd", "one")]   # another test's background work may still be there
 
 
 def test_a_whole_home_network_is_one_address():
