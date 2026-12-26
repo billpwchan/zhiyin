@@ -102,13 +102,14 @@ function stateLine() {
   if (g.error === 'revoked') return line(t('YouTube 的连接断了，你在那边新点的喜欢读不到。'), `<a class="lnk" href="/auth/google/start">${t('重新连接')}</a>`);
   if (m.setup_issue === 'nochannel') return line(t('这个 Google 账号还没有 YouTube 频道，所以读不到喜欢。在 YouTube 上用它点一个赞就会有，之后回来再试。'), `<button class="lnk" data-retry>${t('再试一次')}</button>`);
   if (m.setup_issue === 'nolikes') return line(t('你的 YouTube 里没有点过赞的歌。'), `<a class="lnk" href="#/start">${t('在这里挑几首')}</a>`);
+  if (m.waiting) return line(esc(m.waiting));
   if (m.status === 'importing') return line(p ? t('正在认出你的歌，{d} / {n}。认出来的已经可以听了。', { d: p[0], n: p[1] }) : t('正在读你喜欢过的歌'), '', p ? p[0] / p[1] : 0);
   if (m.status === 'building') return line(t('正在分出你听的几种音乐。几分钟后，今天的歌单会按它们重新排一遍。'));
   if (m.remake) return line(t('新歌单的几种音乐还在排队做，做好之前先听原来的。'));
   if (m.status === 'thin' && mine.length) return line(t('喜欢的歌满 {m} 首，知音会分出你听的几种音乐，每周再为每一种挑新歌。现在有 {n} 首。', { m: ENOUGH, n: mine.length }), `<a class="lnk" href="#/start">${t('再挑几首')}</a>`);
   return '';
 }
-const busy = () => ['importing', 'building'].includes(ME().status);
+const busy = () => ME().waiting || ['importing', 'building'].includes(ME().status);
 // while it runs the page fills in as songs are found, without taking anybody away from what they are looking at
 async function watch() {
   if (watch.on) return; watch.on = 1; let had = ME().progress?.[0] || 0, st = ME().status, k = 0;

@@ -127,10 +127,10 @@ def first_room(uid: str) -> bool:
 
 # Everything the accounts made from one address spend together: several first setups a day for a household or a
 # dormitory, and never enough to use up what everybody else has.
-ADDRESS_DAY, ADDRESS_MONTH = 0.08, 0.2   # of the pool
+ADDRESS_DAY, ADDRESS_MONTH = 0.08, 0.3   # of the pool; the lightest model answers for half as much again
 
 
-def _crowded(uid: str) -> bool:
+def _crowded(uid: str, only: str = "key%", share: float = 1) -> bool:
     con = store.db()
     at = con.execute("select json_extract(prefs, '$.at') from users where id=?", (uid,)).fetchone()
     if not at or not at[0]:
@@ -138,10 +138,10 @@ def _crowded(uid: str) -> bool:
 
     def cost(days: int) -> float:   # with what accounts since deleted had spent (accounts.delete)
         since = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
-        return con.execute("select coalesce(sum(usd), 0) from usage where source in ('key', 'key:first', 'key:light') and day>=? "
+        return con.execute("select coalesce(sum(usd), 0) from usage where source like ? and day>=? "
                            "and (uid=? or uid in (select id from users where json_extract(prefs, '$.at')=?))",
-                           (since, f"gone:{at[0]}", at[0])).fetchone()[0]
-    return cost(1) >= POOL_USD * ADDRESS_DAY or cost(30) >= POOL_USD * ADDRESS_MONTH
+                           (only, since, f"gone:{at[0]}", at[0])).fetchone()[0]
+    return cost(1) >= POOL_USD * ADDRESS_DAY * share or cost(30) >= POOL_USD * ADDRESS_MONTH * share
 
 
 def first_run_left(uid: str, songs: int = 0) -> float:
@@ -194,8 +194,6 @@ def unavailable(uid: str | None = None) -> str | None:
         return i18n.tr("Mac 不在线（睡着或关机了）", i18n.of(uid))
     if src == "key" and KEYS and _key() is None:
         return _no_credit(uid)
-    if src == "key" and not owner and uid != store.CARDS and _crowded(uid):
-        return i18n.tr("今天的 Claude 预算用完了", i18n.of(uid))
     if src == "key" and not owner and (why := _over(uid)) and not _light(uid):   # the owner's calls are theirs, outside the pool
         return i18n.tr(why, i18n.of(uid))
     if HOSTED and owner and spent(uid, days=1) >= OWNER_DAILY_USD:
@@ -212,7 +210,9 @@ def _over(uid: str) -> str | None:
     if uid == store.CARDS:
         return "今天起不了更多名字了" if spent(uid, days=1) >= CARD_DAILY_USD or spent(uid, days=30) >= POOL_USD / 2 else None
     if _first_paid(uid):
-        return None
+        return None   # one under way is seen through; whether another may begin is first_room's to say
+    if _crowded(uid):
+        return "今天的 Claude 预算用完了"
     return "这位听众今天的 Claude 预算用完了" if spent(uid, days=1, source="key") >= DAILY_USD else None
 
 
@@ -224,7 +224,7 @@ def _first_paid(uid: str) -> bool:
 def _light(uid: str) -> bool:
     """Whether the lightest model may answer now that the budget for the good one is used up."""
     return (_waited.get() and not _background.get() and uid != store.CARDS and pool_spent(30) < POOL_USD
-            and spent(uid, days=1, source="key:light") < LIGHT_DAILY_USD)
+            and spent(uid, days=1, source="key:light") < LIGHT_DAILY_USD and not _crowded(uid, "key:light", .5))
 
 
 def require(uid: str | None = None) -> None:

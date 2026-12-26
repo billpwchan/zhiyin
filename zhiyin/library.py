@@ -67,10 +67,13 @@ def _taken_back(since: float = 0) -> tuple[dict, dict, dict]:
     still say it is liked, and that is no reason to bring it back."""
     uid = store.uid()
     vids, songs, nes = {}, {}, {}
-    known = dict(store.db().execute("select vid, max(ts) from feedback where uid=? and action='known' group by vid", (uid,)).fetchall())
+    said = {r[0]: r for r in store.db().execute("select vid, action, max(ts) from feedback where uid=? group by vid", (uid,))}
     for k, v in store.kv_like(f"unliked:{uid}:"):
         vid = k.rsplit(":", 1)[1]
-        if (at := v.get("at") or known.get(vid) or time.time()) < since:
+        _, action, ts = said.get(vid, (vid, None, None))
+        if action == "like":
+            continue   # and liked again
+        if (at := v.get("at") or ts or time.time()) < since:
             continue
         for x in (vid, v.get("vid"), v.get("ll"), v.get("mv")):
             if x:
@@ -335,7 +338,7 @@ def sync_from_google(log=print, glimpsed=None) -> dict:
         except (AttributeError, ValueError):
             return 0
     vids, titles, _ = _taken_back()
-    new = [it for it in items if it["vid"] not in have_ids and liked_ts(it) > max(since - 86400, vids.get(it["vid"], 0))]
+    new = [it for it in items if it["vid"] not in have_ids and liked_ts(it) > max(since - 86400, vids.get(it["vid"], -86400))]
     log(i18n.tr("查看 {n} 个新喜欢的视频是不是歌", n=len(new)))
     info = google.videos(uid, [it["vid"] for it in new])
     music = [it for it in new if info.get(it["vid"], {}).get("cat") == google.MUSIC_CATEGORY
@@ -372,7 +375,8 @@ def sync_from_google(log=print, glimpsed=None) -> dict:
     added = []
     for it, r in zip(music, resolved):
         key = (song_key(r["title"]), fold(r["artists"][0]["name"]) if r["artists"] else "")
-        if r["vid"] in have_ids or key in have_keys or liked_ts(it) <= max(vids.get(r["vid"], 0), titles.get(key, 0)):
+        back = max(vids.get(r["vid"], 0), titles.get(key, 0))   # taken back here, and when
+        if r["vid"] in have_ids or key in have_keys or back and liked_ts(it) <= back:
             continue
         have_ids.add(r["vid"])
         have_keys.add(key)

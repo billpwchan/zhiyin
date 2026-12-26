@@ -84,7 +84,8 @@ def _ip(request: Request) -> str:
     host = request.client.host if request.client else ""
     if ":" in host:   # a household has a whole IPv6 network to itself, and each phone in it many addresses
         with contextlib.suppress(ValueError):
-            return str(ipaddress.ip_network(f"{host.split('%')[0]}/64", strict=False))
+            ip = ipaddress.IPv6Address(host.split("%")[0])
+            return str(ip.ipv4_mapped or ipaddress.ip_network(f"{ip}/64", strict=False))
     return host
 
 
@@ -254,8 +255,12 @@ HEAVY_AT_ONCE = max(1, int(os.environ.get("ZHIYIN_HEAVY", 2)))
 HEAVY = {"setup"}   # a first run; editions ration their own gathering in edition.GATHER
 # First runs wait in the order they asked, and each one waiting is told its place and roughly how long.
 _line: list[dict] = []
-JOBS_AT_ONCE = 16   # everything else, for all listeners together: each holds a few threads, and the container has 256
+# Everything else, for all listeners together: what somebody asked for or is looking at, and what is made overnight
+# (an edition can wait hours for its batch). Each holds a few threads, and the container has 256.
+JOBS_AT_ONCE, SLOW_AT_ONCE = 12, 24
+SLOW = {"refresh", "daily", "shelf"}
 _rest: list[dict] = []
+_slow: list[dict] = []
 _line_lock = threading.RLock()
 SETUP_SECS = 600   # until a first run on this server has been timed
 
@@ -263,7 +268,7 @@ SETUP_SECS = 600   # until a first run on this server has been timed
 def _enter(j: dict, uid: str) -> None:
     """A job waits as data and gets a thread when its turn comes, so a crowd waiting costs the server nothing."""
     with _line_lock:
-        line, at = _line if j["kind"] in HEAVY else _rest, None
+        line, at = _line if j["kind"] in HEAVY else _slow if j["kind"] in SLOW else _rest, None
         if line is _line:
             # The first of every address goes before anybody's second: a script making accounts waits behind the others.
             j["from"] = accounts.prefs(uid).get("at") or uid
@@ -277,7 +282,7 @@ def _enter(j: dict, uid: str) -> None:
 
 def _go_on() -> None:
     with _line_lock:
-        for line, room in ((_line, HEAVY_AT_ONCE), (_rest, JOBS_AT_ONCE)):
+        for line, room in ((_line, HEAVY_AT_ONCE), (_rest, JOBS_AT_ONCE), (_slow, SLOW_AT_ONCE)):
             for j in line[:room]:   # those running stand first
                 if not j.get("wait"):
                     continue
@@ -291,7 +296,7 @@ def _go_on() -> None:
 
 def _leave_line(j: dict) -> None:
     with _line_lock:
-        for line in (_line, _rest):
+        for line in (_line, _rest, _slow):
             line[:] = [x for x in line if x is not j]
     _go_on()
 
@@ -347,11 +352,15 @@ def _start(kind: str, fn):
             store.trouble(kind, e)
             j["error"] = e.args[0] if e.args and isinstance(e.args[0], i18n.Msg) else str(e)
         finally:
-            if uid in accounts.deleted:   # deleted while this ran: what it wrote since goes as well
-                accounts.delete(uid)
-            j["running"] = False
-            j["ended"] = time.time()
-            _leave_line(j)
+            try:
+                if uid in accounts.deleted:   # deleted while this ran: what it wrote since goes as well
+                    accounts.delete(uid)
+            except Exception:   # noqa: BLE001
+                traceback.print_exc()
+            finally:
+                j["running"] = False
+                j["ended"] = time.time()
+                _leave_line(j)
 
     ctx = contextvars.copy_context()
     j["run"] = lambda: ctx.run(run)
@@ -376,6 +385,8 @@ def _job_view(kind: str) -> dict | None:
     j = _jobs.get((store.uid(), kind))
     if not j:
         return None
+    if j.get("wait"):
+        _go_on()   # should no thread have been free when its turn came
     return {"kind": kind, "running": j["running"], "error": i18n.again(j["error"]), "msg": _waiting(j) if j.get("wait") and kind in HEAVY else i18n.again(j["msg"]),
             "step": j["step"], "started": j["started"], "ended": j.get("ended")}
 
@@ -743,7 +754,12 @@ def _scheduler():
 def _resume(u: dict, back: bool = False) -> None:
     """A first run that didn't get through goes on: soon after a failure, then at longer and longer intervals, for as
     long as its listener is around. One that only lacked Claude isn't counted as failed. `back`: they are here now."""
-    if u["status"] != "error" or not (_can_read(u) or library.load()) or u["prefs"].get("google_error") == "revoked" and not _app_likes(u["id"]):
+    if u["status"] in ("new", "thin"):   # they were waiting for their first run when the server restarted
+        if u["prefs"].get("synced") or not (_can_read(u) or sum(1 for t in library.load() if not t["long"]) >= MIN_LIKES):
+            return
+    elif u["status"] != "error":
+        return
+    if not (_can_read(u) or library.load()) or u["prefs"].get("google_error") == "revoked" and not _app_likes(u["id"]):
         return
     fails, j = u["prefs"].get("setup_fails", 0), _jobs.get((u["id"], "setup")) or {}
     wait = min(7 * 86400, 1800 * 2 ** min(fails, 12))
@@ -816,6 +832,7 @@ def _first_setup(log, got: dict | None = None):
             _milestone("first_disc")
             _want_label()
         r = _read_likes(log, glimpsed=glimpsed, got=got)
+        of = _app_likes()
         accounts.set_prefs(uid, synced=time.time(), last_sync=r)
         llm.first_run_songs(r["songs"])
         remake = accounts.prefs(uid).get("remake")
@@ -843,6 +860,9 @@ def _first_setup(log, got: dict | None = None):
             accounts.set_prefs(uid, remake=None)
         log(i18n.tr("挑第一期电台"), step=3)
         edition.build(log=log)
+        if _app_likes() != of:   # another list took this one's place meanwhile: these stations aren't theirs any more
+            accounts.set_prefs(uid, remake=True)
+            return _first_setup(log)
         accounts.set_status(uid, "ready")
         accounts.set_prefs(uid, setup_fails=0, setup_issue=None, setup_error=None)
         _milestone("ready")
@@ -979,6 +999,7 @@ def _me() -> dict:
                        "signed": bool(u.get("google_sub")), "error": u["prefs"].get("google_error"), "verified": VERIFIED,
                        "room": ok or _yt_open()},
             "ways": _ways(), "songs": sum(1 for t in library.load() if not t["long"]), "progress": library.progress(), "setup_issue": u["prefs"].get("setup_issue"),
+            "waiting": _waiting(j) if (j := _jobs.get((u["id"], "setup"))) and j.get("wait") else None,
             "remake": bool(u["prefs"].get("remake")), "elsewhere": bool(AUTH and not u.get("google_sub") and accounts.sessions(u["id"]) > 1),
             "sync_likes": u["prefs"].get("sync_likes", True) and (not ok or google.writes_back(u["id"])),
             "writes_back": ok and google.writes_back(u["id"]), "sync": _sync_view(u["id"]),
@@ -2411,8 +2432,10 @@ def app_drop():
     """The NetEase or QQ Music list stops counting, and its songs leave."""
     uid, ne = store.uid(), _app_likes()
     if ne:
-        accounts.set_prefs(uid, netease=None)
+        accounts.set_prefs(uid, netease=None, remake=None)
         library.drop(library.app_of(ne))
+        if accounts.get(uid)["status"] == "error" and store.read_json(store.PROFILE):
+            accounts.set_status(uid, "ready")   # the stations there go on, with what is left to learn from
         try:
             if accounts.prefs(uid).get("pages"):   # the other lists on that profile are no longer theirs to count
                 _start("lists", _read_pages)
@@ -2795,7 +2818,11 @@ def unlike(b: Unlike):
         rec = rec if rec and rec.get("vid") else None
         with library.LOCK:
             if rec and all(t["vid"] != rec["vid"] for t in library.load()):
-                library.save(sorted([*library.load(), {k: v for k, v in rec.items() if k not in ("at", "half")}], key=lambda t: t["rank"]))
+                lib = library.load()
+                put = {k: v for k, v in rec.items() if k not in ("at", "half")}
+                if any(t["rank"] == put["rank"] for t in lib):   # a newer like was given its place
+                    put["rank"] = min(t["rank"] for t in lib) - 1
+                library.save(sorted([*lib, put], key=lambda t: t["rank"]))
         con.execute("delete from kv where k=?", (f"unliked:{uid}:{b.vid}",))
         con.execute("delete from feedback where uid=? and vid=? and action='known'", (uid, b.vid))
         con.commit()

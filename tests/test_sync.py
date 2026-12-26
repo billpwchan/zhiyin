@@ -1203,6 +1203,10 @@ def test_accounts_made_in_a_row_from_one_address_leave_the_others_their_turn(mon
         con.execute(f"insert into usage(day, uid, source, calls, usd) values ({today}, ?, ?, 1, ?)", (u, src, llm.POOL_USD * llm.ADDRESS_DAY / 3))
     con.commit()
     assert llm.unavailable(bots[3]) and not llm.first_room(bots[3])
+    with llm.waited():
+        assert not llm.unavailable(bots[3])          # somebody waiting still gets an answer, from the lightest model
+    with store.as_user(bots[3]), llm.first_run():
+        assert not llm.unavailable(bots[3])          # and a first run under way is seen through
     assert not llm.unavailable(real) and llm.first_room(real)
     # deleting them gives nothing back, and leaves no name behind
     spent = llm.pool_spent(1)
@@ -1392,4 +1396,87 @@ def test_people_looking_at_pages_take_turns(monkeypatch):
 def test_a_whole_home_network_is_one_address():
     from starlette.requests import Request
     ip = lambda h: server._ip(Request({"type": "http", "headers": [], "client": (h, 1)}))   # noqa: E731
-    assert ip("2001:db8:1:2:aaaa::1") == ip("2001:db8:1:2:bbbb::9") != ip("2001:db8:1:3::1") and ip("1.2.3.4") == "1.2.3.4"
+    assert ip("2001:db8:1:2:aaaa::1") == ip("2001:db8:1:2:bbbb::9") != ip("2001:db8:1:3::1") and ip("1.2.3.4") == "1.2.3.4" == ip("::ffff:1.2.3.4")
+
+
+def test_whoever_was_waiting_when_the_server_restarted_is_not_forgotten(monkeypatch):
+    from zhiyin import accounts
+    monkeypatch.setattr(server.llm, "unavailable", lambda u=None: None)
+    started = []
+    monkeypatch.setattr(server, "_start", lambda kind, fn: started.append((store.uid(), kind)))
+    listed, picked, done, empty = (accounts.create("") for _ in range(4))
+    accounts.set_prefs(listed, netease={"link": "https://music.163.com/playlist?id=1"})
+    accounts.set_prefs(done, netease={"link": "https://music.163.com/playlist?id=1"}, synced=time.time())
+    with store.as_user(picked):
+        store.write_json(store.LIBRARY, {"tracks": _likes(25, "h")})
+        accounts.set_status(picked, "thin")
+    for u in (listed, picked, done, empty):
+        with store.as_user(u):
+            server._resume(accounts.get(u))
+    assert started == [(listed, "setup"), (picked, "setup")]
+
+
+def test_a_night_of_editions_leaves_room_for_whoever_is_here(monkeypatch):
+    import threading
+    from zhiyin import accounts
+    for k in ("_rest", "_slow"):
+        monkeypatch.setattr(server, k, [])
+    monkeypatch.setattr(server, "SLOW_AT_ONCE", 3)
+    go, ran = threading.Event(), threading.Event()
+    for _ in range(8):
+        with store.as_user(accounts.create("")):
+            server._start("refresh", lambda log: go.wait(5) and None)
+    with store.as_user(accounts.create("")):
+        server._start("sync", lambda log: ran.set())
+        assert ran.wait(2) and sum(not j.get("wait") for j in server._slow) == 3
+    go.set()
+    for _ in range(200):
+        if not server._slow:
+            break
+        time.sleep(0.01)
+    assert not server._slow and not server._rest
+
+
+def test_a_list_changed_while_its_stations_are_made_gets_its_own(monkeypatch):
+    from zhiyin import accounts, llm
+    uid, built = accounts.create(""), []
+    link = "https://music.163.com/playlist?id={}".format
+
+    def read(log, glimpsed=None, got=None):
+        store.write_json(store.LIBRARY, {"tracks": _likes(25, "n")})
+        return {"songs": 25}
+
+    def build(log=None):
+        built.append(server._app_likes())
+        store.write_json(store.PROFILE, {"lanes": [], "of": server._app_likes()})
+        if len(built) == 1:   # they paste another one now
+            accounts.set_prefs(uid, netease={"link": link(3)})
+    monkeypatch.setattr(server, "_read_likes", read)
+    monkeypatch.setattr(server.profile, "build", build)
+    monkeypatch.setattr(server.edition, "build", lambda log=None: None)
+    monkeypatch.setattr(llm, "first_room", lambda u: True)
+    monkeypatch.setattr(server, "_youtube", lambda u=None: False)
+    accounts.set_prefs(uid, netease={"link": link(2)})
+    with store.as_user(uid):
+        server._first_setup(lambda *a, **k: None)
+        assert built == [link(2), link(3)] and store.read_json(store.PROFILE)["of"] == link(3)
+        assert accounts.get(uid)["status"] == "ready" and not accounts.prefs(uid).get("remake")
+        # dropped on a day without room for new stations: the ones there go on, and nothing is announced any more
+        accounts.set_prefs(uid, remake=True)
+        accounts.set_status(uid, "error")
+        server.app_drop()
+        assert accounts.get(uid)["status"] == "ready" and not server._me()["remake"]
+
+
+def test_a_song_liked_again_is_not_held_back_by_an_old_note(monkeypatch):
+    from zhiyin import accounts, library
+    uid = accounts.create("")
+    with store.as_user(uid):
+        rec = {**_likes(1, "g", 5)[0]}
+        store.kv_set(f"unliked:{uid}:{rec['vid']}", rec)     # as it was written before notes had a time
+        con = store.db()
+        con.execute("insert into feedback(vid, action, scope, title, artist, ts, uid) values (?, 'like', 'song', 't', 'a', ?, ?)", (rec["vid"], time.time(), uid))
+        con.commit()
+        _yt(monkeypatch, 10)
+        library.sync_from_google(log=lambda *a, **k: None)
+        assert rec["vid"] in {t["vid"] for t in library.load()} and len(library.load()) == 10
