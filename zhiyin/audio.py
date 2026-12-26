@@ -6,6 +6,7 @@ The model needs torch and ~3 GB of memory, so embedding runs in a child process 
 that exits when done; everything else here is numpy and safe to import in the server."""
 import base64
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -278,7 +279,21 @@ def pack(v: np.ndarray, basis: np.ndarray, scale: float) -> str:
     return base64.b64encode(q.tobytes()).decode()
 
 
+_bases: dict[str, tuple[np.ndarray, float]] = {}
+
+
 def basis(m: np.ndarray, dims: int = 48) -> tuple[np.ndarray, float]:
+    """A second of work for a large library, and the same until a like is added: the last few are remembered."""
+    key = f"{dims}|{m.shape}|{hashlib.sha1(np.ascontiguousarray(m)).hexdigest()}"
+    if key not in _bases:
+        made = _basis(m, dims)
+        for old in list(_bases)[:-15]:
+            _bases.pop(old, None)
+        _bases[key] = made
+    return _bases.get(key) or _basis(m, dims)
+
+
+def _basis(m: np.ndarray, dims: int) -> tuple[np.ndarray, float]:
     x = unit(m)
     x = x - x.mean(axis=0)
     _, _, vt = np.linalg.svd(x, full_matrices=False)

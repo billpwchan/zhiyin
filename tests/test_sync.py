@@ -1497,3 +1497,21 @@ def test_a_page_asks_for_the_language_once_and_a_new_choice_counts_at_once(monke
             assert ytm._in("a") == "a|en"
         accounts.set_prefs(uid, lang="en")
         assert ytm._in("a") == "a|en"
+
+
+def test_the_same_library_is_measured_once(monkeypatch):
+    import numpy as np
+    from zhiyin import audio
+    made, real = [], audio._basis
+    monkeypatch.setattr(audio, "_bases", {})
+    monkeypatch.setattr(audio, "_basis", lambda m, d: made.append(1) or real(m, d))
+    m = np.random.default_rng(1).normal(size=(60, 64)).astype(np.float32)
+    b, scale = audio.basis(m)
+    again, same = audio.basis(m.copy())
+    assert len(made) == 1 and (b == again).all() and scale == same
+    m[3] += 1                               # a like more or less
+    audio.basis(m)
+    assert len(made) == 2
+    for i in range(40):
+        audio.basis(m + i)
+    assert len(audio._bases) <= 16
