@@ -12,6 +12,7 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     private var held = ""                   // the song in the player
     private var tries = 0
     private var on = false                  // it should be sounding
+    private var changing = false            // on its way to another song: YouTube says "paused" for the one it leaves
     private var fell = 0                    // times the page went down since it last played
     #if DEBUG
     private static let log = Logger(subsystem: "art.billpwchan.zhiyin", category: "youtube")
@@ -55,10 +56,15 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         guard up else { want = (s.v, play, at); return open() }
         put(s.v, play, at)
     }
-    private func put(_ v: String, _ play: Bool, _ at: Double) { run("\(play ? "yt.loadVideoById" : "yt.cueVideoById")('\(v)',\(Int(at)))") }
+    private func put(_ v: String, _ play: Bool, _ at: Double) {
+        changing = play
+        run("\(play ? "yt.loadVideoById" : "yt.cueVideoById")('\(v)',\(Int(at)))")
+        let s = held
+        if play { Task { try? await Task.sleep(for: .seconds(4)); if changing, held == s { changing = false } } }
+    }
     func follow(_ next: [Song]) {}
     func play() { on = true; up ? run("yt.playVideo()") : open(); if !up { want?.play = true } }
-    func pause() { on = false; want?.play = false; run("yt.pauseVideo()") }
+    func pause() { on = false; changing = false; want?.play = false; run("yt.pauseVideo()") }
     func seek(_ t: Double) { time = t; want?.at = t; run("yt.seekTo(\(t),true)") }
     func stop() { on = false; want = nil; run("yt.stopVideo()") }
     private func run(_ js: String) { if up { view.evaluateJavaScript(js + ";0") } }
@@ -78,7 +84,7 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
             time = n
             if let d = (b["d"] as? NSNumber)?.doubleValue, d > 0 { length = d }
         case "state":
-            switch Int(n) { case 1: on = true; fell = 0; tell?(.playing); case 2: on = false; tell?(.paused); case 0: tell?(.ended()); default: break }
+            switch Int(n) { case 1: on = true; changing = false; fell = 0; tell?(.playing); case 2: if !changing { on = false; tell?(.paused) }; case 0: tell?(.ended()); default: break }
         case "error":
             if n < 0 { lost() }
             tell?(.failed(Int(n)))

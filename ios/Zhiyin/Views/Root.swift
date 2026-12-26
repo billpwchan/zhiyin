@@ -31,9 +31,9 @@ struct RootView: View {
                     stack(.today) { TodayView() }
                     stack(.music) { MusicView() }
                     stack(.search) { SearchView() }
-                }
+                }.accessibilityHidden(player.isOpen)
                 Bar().ignoresSafeArea(player.needsWindow ? [] : .keyboard, edges: .bottom)
-                    .opacity(way.typing && !player.needsWindow ? 0 : 1).allowsHitTesting(!way.typing || player.needsWindow)
+                    .opacity(way.typing && !player.needsWindow ? 0 : 1).allowsHitTesting(!way.typing || player.needsWindow).accessibilityHidden(player.isOpen)
                 NowView()
                     .frame(width: box.size.width, height: box.size.height)
                     .offset(y: player.isOpen ? 0 : box.size.height + box.safeAreaInsets.top + box.safeAreaInsets.bottom + 40)
