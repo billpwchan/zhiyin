@@ -25,7 +25,7 @@ struct NowView: View {
                         Titles(song: s).transition(.turn)
                     } else {
                         Beside(song: s).transition(.turn)
-                        ZStack { if stage.face == .words { WordsView().transition(.turn) } else { QueueView().transition(.turn) } }.frame(maxHeight: .infinity)
+                        ZStack { if stage.face == .words { WordsView().transition(.turn) } else { QueueView().transition(.turn) } }.frame(maxHeight: .infinity).transition(.turn)
                     }
                 }
                 .padding(.top, plan.safe.top).padding(.bottom, stage.quiet ? plan.safe.bottom : foot)
