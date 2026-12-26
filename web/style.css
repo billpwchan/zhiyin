@@ -626,6 +626,8 @@ body:not(.playing) .hub.spin img { animation-play-state: paused; }
 .g-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 /* a friend's card beside yours: the verdict reads first, the two cards are the evidence */
 .mk-vs { margin: 0 0 18px; }
+.maker.vs .mk-row { margin-top: 14px; }
+.maker.vs .mk-steps { margin-bottom: 0; }
 .ear .g-vsjump { display: inline-flex; align-items: baseline; gap: 10px; margin-top: 16px; padding: 9px 14px; border-radius: 10px;
   font-size: 15px; font-weight: 600; color: var(--fg); background: rgba(255, 255, 255, .08); transition: background var(--fast) var(--ease); }
 .ear .g-vsjump:hover { background: rgba(255, 255, 255, .13); }
@@ -965,7 +967,10 @@ a.m-acct:hover { background: var(--hover); }
   .tabs svg { width: 22px; height: 22px; }
   .tabs .nav, .tabs .nav:hover, .tabs [aria-current] { background: none; }
   .tabs [aria-current] { color: var(--fg); }
+  .quiet .tabs { display: none; }
+  .quiet .ear { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
   .toast { left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .quiet .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
   body:has(.pcard:not([hidden])) .toast { bottom: calc(296px + env(safe-area-inset-bottom)); }   /* above the player card: nothing may sit on YouTube's player */
   body:has(.pcard.rest:not([hidden])) .toast { bottom: calc(140px + env(safe-area-inset-bottom)); }
   @keyframes up { from { transform: translateY(100%); } }
@@ -978,6 +983,8 @@ a.m-acct:hover { background: var(--hover); }
   .maker { margin: 0 0 28px; padding: 18px 16px 16px; border-radius: 16px; }
   .mk-ex { margin: -16px 0 12px; }
   .maker h2 { font-size: 18px; }
+  .maker.vs { gap: 12px; }
+  .maker.vs .mk-vs { margin-bottom: 14px; }
   .w-163 .mk-row { flex-direction: column; }
   .w-163 .mk-row input { flex: none; }
   .w-163 .mk-row .btn { width: 100%; }

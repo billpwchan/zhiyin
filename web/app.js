@@ -1918,7 +1918,11 @@ function watchFrame() {
 function placeCard() {
   const c = $('#pcard');
   const bare = view === 'listen' && !PHONE.matches;   // the room already shows the song and its controls
-  c.hidden = !cur() || onHero() || (bare && !Player.used);
+  // Somebody who came to have a list read (a friend's code, a post) has played nothing: on a phone a song they never
+  // chose, and the tabs under it, would lie over the box they came for. Both are there from the first song they play.
+  const quiet = PHONE.matches && SAMPLE() && view === 'ear' && !Player.used;
+  document.body.classList.toggle('quiet', quiet);
+  c.hidden = !cur() || onHero() || quiet || (bare && !Player.used);
   c.classList.toggle('bare', bare);
   c.classList.toggle('rest', PHONE.matches && Player.rest);
 }
@@ -2755,18 +2759,19 @@ const mkHint = (a) => (a === 'qq' ? t('粘贴 QQ 音乐的分享链接') : t('�
 
 function makerHTML() {
   const a = mkApp();
-  return `<form class="maker" id="maker" autocomplete="off">
+  const steps = `      <ol class="mk-steps">${stepsHTML(a)}</ol>
+`, row = `      <div class="mk-row"><input id="mkLink" name="link" type="text" inputmode="url" enterkeyhint="go" spellcheck="false"
+        placeholder="${mkHint(a)}" aria-label="${t('网易云或 QQ 音乐的链接')}" value="${esc(MK.link)}"><button class="btn" type="submit"${MK.busy ? ' disabled' : ''}>${esc(MK.busy || t('锐评一下'))}</button></div>
+      <p class="mk-err" id="mkErr" role="alert">${esc(MK.err)}</p>
+`;   // a friend's card is above: the box still has to be on the first screen
+  return `<form class="maker${VS ? ' vs' : ''}" id="maker" autocomplete="off">
     <div class="mk-t">${VS ? `<div class="mk-vs">${vsCard(t('朋友的歌单，Claude 叫它'), VS, true)}</div>
       <h2>${t('贴你的歌单，和 TA 比比')}</h2>
       <p class="mk-sub">${t('Claude 也给你的口味起个名字、锐评一句，再和 TA 的并排放。')}</p>` : `<h2>${t('让 Claude 锐评你的歌单')}</h2>
       <p class="mk-sub">${t('只看你收藏的歌，不看放了几遍：Claude 给你的口味起个名字，锐评一句，再按年份画成一张唱片。')}</p>`}</div>
     <div class="mk-f">
       <div class="mk-apps" role="radiogroup" aria-label="${t('你用哪个 App 听歌')}">${['163', 'qq'].map((x) => `<button type="button" role="radio" aria-checked="${x === a}" data-k="mkapp" data-app="${x}">${APP_MARK[x]}${appShort(x)}</button>`).join('')}</div>
-      <ol class="mk-steps">${stepsHTML(a)}</ol>
-      <div class="mk-row"><input id="mkLink" name="link" type="text" inputmode="url" enterkeyhint="go" spellcheck="false"
-        placeholder="${mkHint(a)}" aria-label="${t('网易云或 QQ 音乐的链接')}" value="${esc(MK.link)}"><button class="btn" type="submit"${MK.busy ? ' disabled' : ''}>${esc(MK.busy || t('锐评一下'))}</button></div>
-      <p class="mk-err" id="mkErr" role="alert">${esc(MK.err)}</p>
-      ${S.me?.ways?.youtube && !Player.down ? `<p class="mk-alt">${t('用 YouTube Music 的话，')}<button type="button" class="lnk" data-k="jyt">${t('用 Google 登录')}</button>${t('：唱片会按你的口味分区，每天还有一张歌单。')}</p>` : ''}
+${VS ? row + steps : steps + row}      ${S.me?.ways?.youtube && !Player.down ? `<p class="mk-alt">${t('用 YouTube Music 的话，')}<button type="button" class="lnk" data-k="jyt">${t('用 Google 登录')}</button>${t('：唱片会按你的口味分区，每天还有一张歌单。')}</p>` : ''}
       <p class="mk-alt">${t('知音是开源的，代码在 {gh}。', { gh: '<a href="https://github.com/billpwchan/zhiyin" target="_blank" rel="noopener">GitHub</a>' })}</p>
     </div>
   </form>

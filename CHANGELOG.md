@@ -5,6 +5,8 @@
 - The QR code on a record made from a pasted playlist opens that record's own comparison: whoever scans it sees whose it
   is and is asked for theirs. A comparison can be kept as one picture of the two, and its code starts the next one.
 - A comparison link says the friend's name, score and roast in a chat's preview.
+- On a phone, somebody who opens a record or a friend's code sees the box to paste into on the first screen. The player
+  bar and the tabs wait until they play a song.
 - Under a finished record, sending it to a friend comes before saving the picture.
 
 ## 0.4.0 — 2026-12-26
