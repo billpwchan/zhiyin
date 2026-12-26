@@ -69,8 +69,77 @@ struct WelcomeView: View {
     }
 }
 
-struct SettingsView: View {
+/// What plays the songs. Asked once, before the first song sounds, and open to change from the player and the account page.
+struct SourceView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var tall: CGFloat = 420
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("用什么放歌").h1().padding(.bottom, 8)
+            Sources { dismiss() }
+        }
+        .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 20)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.height(tall)]).presentationBackground(Color(white: 0.085)).presentationDragIndicator(.visible)
+    }
+}
+
+struct Sources: View {
+    var done: () -> Void = {}
     @State private var door: AppleMusic.Door?
+    @State private var asking = false
+    private var player: Player { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            option(.music, "知音排歌，它来放。锁屏不停，要有 Premium")
+            option(.apple, apple)
+            option(.youtube, "在知音里开一个视频窗口。离开知音或锁屏就停")
+        }
+        .task { door = await AppleMusic.door() }
+    }
+    private var apple: LocalizedStringKey {
+        switch door {
+        case .open: "就在知音里放，锁屏不停"
+        case .noSubscription: "这个 Apple 账号还没有订阅"
+        case .refused: "还没有允许知音使用 Apple Music"
+        case .unknown: "没有连上 Apple Music，稍后再试"
+        default: "就在知音里放，锁屏不停，要有订阅"
+        }
+    }
+    private func option(_ s: Source, _ about: LocalizedStringKey) -> some View {
+        let on = player.source == s && player.decided, shut = s == .apple && (door == .noSubscription || door == .refused)
+        return Button {
+            Bump.step()
+            if s == .apple, door == .noSubscription { UIApplication.shared.open(URL(string: "https://music.apple.com/subscribe")!); return }
+            if s == .apple, door == .refused { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!); return }
+            asking = s == .apple
+            Task {
+                let d = await player.choose(s)
+                asking = false
+                if let d { door = d; if d != .open { return } }
+                done()
+            }
+        } label: {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: s.name).font(.zy(18, .medium)).foregroundStyle(Color.ink)
+                    Text(about).font(.zy(14.5)).lineSpacing(2).foregroundStyle(Color.ink2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                ZStack {
+                    if s == .apple, asking { ProgressView().tint(Color.ink) }
+                    else if shut { GlyphView(.out, 18).foregroundStyle(Color.ink2) }
+                    else { GlyphView(.check, 24, pen: 2.4).foregroundStyle(Color.amber).scaleEffect(on ? 1 : 0.6).opacity(on ? 1 : 0).animation(Move.step, value: on) }
+                }.frame(width: 28)
+            }.padding(.vertical, 15).contentShape(.rect)
+        }.buttonStyle(Press(scale: 0.985)).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct SettingsView: View {
     @State private var leaving = false
     @Environment(\.dismiss) private var dismiss
     private var player: Player { .shared }
@@ -78,52 +147,22 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack { Text("账号与播放").h1(); Spacer(); Button { dismiss() } label: { GlyphView(.no, 24).foregroundStyle(Color.ink2).frame(width: 44, height: 44) }.padding(.trailing, -10).accessibilityLabel(Text("关闭")) }
-                Text("用什么放歌").h2().padding(.top, 30).padding(.bottom, 6)
-                option(.apple, "Apple Music", apple)
-                option(.youtube, "YouTube", "视频窗口要留在屏幕上，锁屏或离开知音就停")
-                if door == .noSubscription {
-                    Button("看看 Apple Music") { UIApplication.shared.open(URL(string: "https://music.apple.com/subscribe")!) }.font(.zy(15, .semibold)).foregroundStyle(Color.amber).frame(height: 44)
-                } else if door == .refused {
-                    Button("去系统设置里允许") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }.font(.zy(15, .semibold)).foregroundStyle(Color.amber).frame(height: 44)
-                }
-                Text("账号").h2().padding(.top, 34).padding(.bottom, 6)
+                HStack { Text("账号与播放").h1(); Spacer(); Button { dismiss() } label: { GlyphView(.no, 22, pen: 2).foregroundStyle(Color.ink2).frame(width: 34, height: 34).background(Color.fill, in: .circle).frame(width: 46, height: 46) }.padding(.trailing, -8).accessibilityLabel(Text("关闭")) }
+                Text("用什么放歌").h2().padding(.top, 26).padding(.bottom, 2)
+                Sources()
+                Text("账号").h2().padding(.top, 30).padding(.bottom, 6)
                 line("在网站上管理账号") { UIApplication.shared.open(Server.shared.origin) }
                 line("语言") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
                 line("隐私") { UIApplication.shared.open(Server.shared.origin.appending(path: "privacy")) }
-                Button { leaving = true } label: { Text("退出登录").font(.zy(16)).foregroundStyle(Color.heart).frame(maxWidth: .infinity, alignment: .leading).frame(height: 50).contentShape(.rect) }
+                Button { leaving = true } label: { Text("退出登录").font(.zy(17)).foregroundStyle(Color.heart).frame(maxWidth: .infinity, alignment: .leading).frame(height: 54).contentShape(.rect) }
                     .confirmationDialog("退出后，这台手机上的曲库会删掉", isPresented: $leaving, titleVisibility: .visible) {
                         Button("退出登录", role: .destructive) { dismiss(); if player.playing { player.toggle() }; Shelf.shared.forget() }
                     }
-            }.padding(20).padding(.top, 8)
+            }.padding(.horizontal, 24).padding(.vertical, 24)
         }
-        .buttonStyle(Press(scale: 0.985)).scrollIndicators(.hidden).presentationBackground(Color(white: 0.075)).presentationDragIndicator(.hidden)
-        .task { door = await AppleMusic.door() }
-    }
-
-    private var apple: LocalizedStringKey {
-        switch door {
-        case .open: "整首播放，锁屏也不停"
-        case .noSubscription: "这个 Apple 账号还没有订阅"
-        case .refused: "还没有允许知音使用 Apple Music"
-        case .unknown: "没有连上 Apple Music，稍后再试"
-        default: "整首播放，锁屏也不停；需要订阅"
-        }
-    }
-    private func option(_ s: Source, _ name: String, _ about: LocalizedStringKey) -> some View {
-        Button {
-            Task {
-                if let d = await player.choose(s) { door = d }
-            }
-        } label: {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) { Text(verbatim: name).font(.zy(16)).foregroundStyle(Color.ink); Text(about).font(.zy(13.5)).foregroundStyle(Color.ink2).multilineTextAlignment(.leading) }
-                Spacer()
-                if player.source == s { GlyphView(.check, 22, pen: 2.2).foregroundStyle(Color.amber) }
-            }.padding(.vertical, 11).contentShape(.rect)
-        }.buttonStyle(Press(scale: 0.985)).accessibilityAddTraits(player.source == s ? .isSelected : [])
+        .buttonStyle(Press(scale: 0.985)).scrollIndicators(.hidden).presentationBackground(Color(white: 0.085)).presentationDragIndicator(.visible)
     }
     private func line(_ name: LocalizedStringKey, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { HStack { Text(name).font(.zy(16)).foregroundStyle(Color.ink); Spacer(); GlyphView(.out, 17).foregroundStyle(Color.ink3) }.frame(height: 50).contentShape(.rect) }.buttonStyle(Press(scale: 0.985))
+        Button(action: act) { HStack { Text(name).font(.zy(17)).foregroundStyle(Color.ink); Spacer(); GlyphView(.out, 17).foregroundStyle(Color.ink3) }.frame(height: 54).contentShape(.rect) }.buttonStyle(Press(scale: 0.985))
     }
 }

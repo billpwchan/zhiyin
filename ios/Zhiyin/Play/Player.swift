@@ -20,12 +20,16 @@ final class Player {
     /// YouTube's window takes the sleeve's place while it plays, at the size YouTube asks for.
     var needsWindow: Bool { source == .youtube && playing }
     private(set) var source: Source
+    var asking = false                       // the page that asks what should play is up
+    var loop = false { didSet { now.loop(loop) } }      // this song again and again
+    private(set) var waking = false          // pressed, and nothing sounds yet
+    private(set) var handing = false         // on its way to YouTube Music
 
     struct Notice: Identifiable, Equatable {
         let id = UUID()
-        let text: String
-        var undo: (() -> Void)?
-        init(text: String, undo: (() -> Void)?) { self.text = text; self.undo = undo }
+        let text: String, label: String
+        var undo: (() -> Void)?                  // the way back, or on
+        init(text: String, label: String = String(localized: "撤销"), undo: (() -> Void)?) { self.text = text; self.label = label; self.undo = undo }
         static func == (a: Notice, b: Notice) -> Bool { a.id == b.id }
     }
 
@@ -43,6 +47,9 @@ final class Player {
     @ObservationIgnored private let shelf = Shelf.shared
     @ObservationIgnored private var from = 0.0                           // where the song goes on when it is pressed
     @ObservationIgnored private var kept = Date.distantPast
+    private(set) var decided: Bool                        // they have said what plays the songs
+    @ObservationIgnored private var after: (src: String, at: Double)?    // what was pressed before they were asked
+    @ObservationIgnored private var cut: (v: String, when: Date)?        // YouTube was sounding when the app went away
     private(set) var started = false                                     // the engine holds the current song
 
     var youtube: YouTube { engine(.youtube) as! YouTube }
@@ -52,9 +59,14 @@ final class Player {
     @ObservationIgnored var record: ([String: (any Sendable)?]) -> Void = { body in Task { let _: Nothing? = try? await Server.shared.post("api/play", body) } }
 
     init(_ given: [Source: any Engine] = [:]) {
-        source = Source(rawValue: UserDefaults.standard.string(forKey: "source") ?? "") ?? .youtube
+        let said = UserDefaults.standard.string(forKey: "source").flatMap(Source.init)
+        source = said ?? .youtube
+        decided = said != nil || !given.isEmpty
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+            MainActor.assumeIsolated { self?.tick(); self?.back() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.leaving() }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keep() }
@@ -64,7 +76,7 @@ final class Player {
 
     private func engine(_ s: Source) -> any Engine {
         if let e = engines[s] { return e }
-        return fit(s == .apple ? AppleMusic() : YouTube(), s)
+        switch s { case .apple: return fit(AppleMusic(), s); case .music: return fit(Elsewhere(), s); case .youtube: return fit(YouTube(), s) }
     }
     @discardableResult
     private func fit(_ e: any Engine, _ s: Source) -> any Engine {
@@ -74,12 +86,50 @@ final class Player {
     }
     private var now: any Engine { engine(source) }
 
+    private func leaving() { cut = source == .youtube && playing ? current.map { ($0.v, .now) } : nil }
+    /// YouTube has to stop when the app is left. Back soon, the song goes on by itself; either way they hear of the other way once in a while.
+    private func back() {
+        guard let c = cut, source == .youtube, current?.v == c.v, !playing else { cut = nil; return }
+        cut = nil
+        let away = Date.now.timeIntervalSince(c.when)
+        if started, away < 180 { now.play(); set(playing: true) }
+        let told = UserDefaults.standard.integer(forKey: "told.away")
+        guard away > 6, told < 2 else { return }
+        UserDefaults.standard.set(told + 1, forKey: "told.away")
+        notice = Notice(text: String(localized: "离开知音，YouTube 窗口就停"), label: String(localized: "锁屏也放")) { [weak self] in self?.asking = true }
+    }
+
+    /// What was pressed before they were asked goes on now.
+    private func resume(_ s: Source) {
+        decided = true
+        UserDefaults.standard.set(s.rawValue, forKey: "source")
+        guard let a = after else { return }
+        after = nil
+        load(play: true, src: a.src, at: a.at)
+    }
+
+    /// Over to YouTube Music, from this song on and from where it is: that app goes on with the screen locked, for those who
+    /// pay YouTube for it.
+    func handOver() {
+        guard let s = current, !handing else { return }
+        let list = [s] + upcoming.prefix(49), at = elapsed, day = shelf.playlist.flatMap { shelf.today.contains(s) && queue.starts(with: shelf.today) ? $0 : nil }
+        if playing { toggle() }
+        handing = true
+        Task {
+            let u = await Handing.link(list, at: at, daily: day)
+            handing = false
+            await UIApplication.shared.open(u)
+        }
+    }
+
     func use(_ s: Source) {
-        guard s != source else { return }
+        guard s != source else { return resume(s) }
         let was = playing, at = elapsed
         finish("stop")
         now.stop()
         source = s
+        if after != nil { return resume(s) }
+        decided = true
         UserDefaults.standard.set(s.rawValue, forKey: "source")
         guard current != nil else { return }
         load(play: was, src: "resume", at: at)
@@ -138,7 +188,7 @@ final class Player {
         finish("stop")
         if started { now.stop() }
         set(playing: false)
-        queue = []; index = 0; started = false; from = 0; elapsed = 0; length = 0; words = nil; wordsFor = ""; isOpen = false; notice = nil
+        queue = []; index = 0; started = false; from = 0; after = nil; cut = nil; loop = false; elapsed = 0; length = 0; words = nil; wordsFor = ""; isOpen = false; notice = nil
         Kept.forget()
     }
     private func keep() {
@@ -157,7 +207,7 @@ final class Player {
     func previous() {
         if elapsed > 4 || index == 0 { log("replay"); return seek(0) }
         finish("stop"); index -= 1; fails = 0
-        load(play: true, src: "prev")
+        load(play: source != .music, src: "prev")
     }
     func jump(to i: Int) {
         guard queue.indices.contains(i), i != index else { return }
@@ -175,6 +225,18 @@ final class Player {
         queue.insert(s, at: min(index + 1, queue.count))
         now.follow(Array(upcoming))
         say(String(localized: "下一首放《\(s.name)》"))
+    }
+    /// What comes next in another order, each song still near the one before it.
+    func shuffle() {
+        let rest = Array(upcoming), was = queue, c = current
+        guard rest.count > 1 else { return }
+        queue = Array(queue.prefix(index + 1)) + Mix.ordered(rest, first: c, limit: 999).filter { $0 != c }
+        if started { now.follow(Array(upcoming)) }
+        notice = Notice(text: String(localized: "后面的换了个顺序")) { [weak self] in
+            guard let self, current == c else { return }
+            queue = was
+            if started { now.follow(Array(upcoming)) }
+        }
     }
     func drop(_ offsets: IndexSet) {
         let from = index + 1
@@ -237,7 +299,7 @@ final class Player {
             return set(playing: false)
         }
         index += n
-        load(play: play, src: src)
+        load(play: play && source != .music, src: src)       // going along the list doesn't call the other app each time
     }
     private func extend() {
         guard let last = current else { return }
@@ -247,10 +309,20 @@ final class Player {
 
     private func load(play: Bool, src: String, at: Double = 0) {
         guard let s = current else { return }
-        started = true; video = false; from = 0
+        if play, !decided {                       // the first song of all: what should play it?
+            after = (src, at); started = false; from = at; elapsed = at; length = s.d
+            asking = true
+            return
+        }
+        if source == .music {                     // that app plays it; here the list waits at the same song
+            started = false; from = at; elapsed = at; length = s.d; set(playing: false)
+            Task { await fetchWords() }
+            return play ? handOver() : ()
+        }
+        started = true; video = false; from = 0; waking = play
         elapsed = at; length = s.d; seen = (at, wall())
         if upcoming.count < (source == .apple ? AppleMusic.deep : 2) { extend() }
-        now.start(s, at: at, next: Array(upcoming), play: play)
+        now.start(s, at: at, next: Array(upcoming), play: play); if loop { now.loop(true) }
         set(playing: play)
         due = play ? src : nil
         Task { await fetchWords() }
@@ -260,11 +332,13 @@ final class Player {
         guard s == source else { return }
         switch e {
         case .playing:
-            fails = 0; video = s == .youtube
+            fails = 0; video = s == .youtube; waking = false
             if let c = current, began == nil { begin(c, due ?? "resume") }
             due = nil; seen = (now.time, wall())
             set(playing: true)
         case .paused: set(playing: false)
+        case .ended where loop && s == .youtube && current != nil:
+            finish("done"); due = "loop"; now.seek(0); now.play()
         case .ended(let past):
             // found out long after, when the app is opened again: what comes next waits to be pressed
             let idle = s == .apple ? passed(past) : 0
@@ -341,7 +415,8 @@ final class Player {
 
     private func set(playing on: Bool) {
         playing = on
-        if !on { video = false; keep() }
+        UIApplication.shared.isIdleTimerDisabled = on && source == .youtube      // the screen going dark would stop it
+        if !on { video = false; waking = false; keep() }
         clock?.invalidate(); clock = nil
         if on {
             clock = .scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
@@ -391,6 +466,18 @@ final class Player {
         guard let w = words, w.timed, let ls = w.lines else { return nil }
         return ls.lastIndex { $0.t <= elapsed + 0.25 }
     }
+}
+
+/// Nothing sounds here: another app has the list.
+private final class Elsewhere: Engine {
+    var tell: ((Event) -> Void)?
+    let time = 0.0, length = 0.0
+    func start(_ s: Song, at: Double, next: [Song], play: Bool) {}
+    func follow(_ next: [Song]) {}
+    func play() {}
+    func pause() {}
+    func seek(_ t: Double) {}
+    func stop() {}
 }
 
 /// What was playing, for the next time the app opens within half a day.

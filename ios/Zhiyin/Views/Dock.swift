@@ -1,0 +1,225 @@
+import SwiftUI
+
+/// The tabs, the song playing, and the whole-screen player: one surface that grows from the first into the last.
+struct Dock: View {
+    let plan: Plan
+    private var stage: Stage { .shared }
+    private var player: Player { .shared }
+    @State private var said: Player.Notice?
+    @State private var at = 0
+    @Environment(Way.self) private var way
+
+    var body: some View {
+        let out = player.needsWindow
+        Drawn(plan: plan, p: stage.p, f: stage.face == .sleeve ? 0 : 1, q: out ? 1 : 0, s: player.current == nil ? 0 : 1, n: said == nil ? 0 : 1, away: way.typing ? 1 : 0, notice: said)
+            .animation(Move.stage, value: out)
+            .animation(Move.step, value: said?.id)
+            .animation(Move.step, value: player.current == nil)
+            .animation(Move.quick, value: way.typing)
+            .onChange(of: player.isOpen) { stage.go(player.isOpen) }
+            .onChange(of: player.current?.v) {
+                let was = at
+                at = player.index
+                stage.arrive(at - was)
+            }
+            .onChange(of: player.notice) { _, n in
+                said = n
+                guard let n else { return }
+                AccessibilityNotification.Announcement(n.text).post()
+                Task { try? await Task.sleep(for: .seconds(n.undo == nil ? 3 : 6)); if said == n { said = nil } }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let r = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                withAnimation(Move.step) { stage.keys = max(0, plan.size.height - r.minY) }
+            }
+    }
+}
+
+/// One frame of it.
+private struct Drawn: View, Animatable {
+    let plan: Plan
+    var p: CGFloat, f: CGFloat, q: CGFloat, s: CGFloat, n: CGFloat, away: CGFloat
+    let notice: Player.Notice?
+    private var stage: Stage { .shared }
+    private var player: Player { .shared }
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
+        get { .init(.init(p, f), .init(.init(q, s), .init(n, away))) }
+        set { p = newValue.first.first; f = newValue.first.second; q = newValue.second.first.first; s = newValue.second.first.second; n = newValue.second.second.first; away = newValue.second.second.second }
+    }
+
+    var body: some View {
+        let p = min(1, max(0, p)), dock = plan.dock(song: s, said: n * (1 - p)), box = mix(dock, plan.whole, p)
+        let _ = note(p, dock)
+        let side = mix(30, plan.screen, p)
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .top) {
+                if p < 0.4 { DockGround(round: side).opacity(1 - ramp(p, 0.08, 0.4)) }
+                NowView(plan: plan).frame(width: plan.size.width, height: plan.size.height).opacity(ramp(p, 0.06, 0.45))
+                    .allowsHitTesting(player.isOpen).accessibilityHidden(p < 0.6)
+                // always there, seen or not: a finger that takes hold here goes on being heard all the way up
+                DockFace(plan: plan, notice: notice, said: n, room: q, bare: p == 0).frame(width: dock.width, height: dock.height).opacity(1 - ramp(p, 0, 0.26)).allowsHitTesting(!player.isOpen).accessibilityHidden(p > 0.1)
+            }
+            .frame(width: box.width, height: box.height, alignment: .top)
+            .clipShape(.rect(cornerRadius: p == 1 ? 0 : side, style: .continuous))
+            .offset(x: box.minX, y: box.minY + away * (dock.height + 60) * (1 - p))
+            if player.current != nil { sleeve(p, dock) }
+        }
+        .frame(width: plan.size.width, height: plan.size.height, alignment: .topLeading)
+        .onChange(of: p) { a, b in if b == 0, a > 0 { stage.quiet = false } }
+    }
+
+    private func note(_ p: CGFloat, _ dock: CGRect) { stage.live = p; stage.travel = dock.minY; stage.width = plan.size.width }
+
+    /// The one sleeve. In the dock it is a small picture of its own, drawn sharp; the moment anything moves, this takes over.
+    @ViewBuilder private func sleeve(_ p: CGFloat, _ dock: CGRect) -> some View {
+        let base = max(200, stage.room.width > 0 ? stage.room.width : plan.size.width - 48)
+        let slot = CGRect(x: dock.minX + 8, y: dock.minY + Plan.said * n * (1 - p) + 8, width: 44, height: 44)
+        let float = plan.float(stage.corner, above: dock.minY, keys: stage.keys, carry: stage.carry)
+        let low = mix(slot, float, q), open = mix(stage.room, stage.spot, stage.spot.width > 0 ? f : 0), r = mix(low, open, p)
+        SleeveView(plan: plan, base: base, scale: r.width / base, corner: mix(mix(7, 12, q), mix(8, 6, f), p), lift: max(q, p), open: p, flat: f < 0.02)
+            .position(x: r.midX, y: r.midY)
+            .opacity(p == 0 && q == 0 ? 0 : 1).allowsHitTesting(player.isOpen || q == 1)
+    }
+}
+
+/// The sleeve, YouTube's window in it, and the ones before and after when a finger pushes. Always drawn at one size and
+/// scaled: YouTube's page never has to lay itself out again.
+struct SleeveView: View {
+    let plan: Plan, base: CGFloat, scale: CGFloat, corner: CGFloat, lift: CGFloat, open: CGFloat, flat: Bool
+    private var player: Player { .shared }
+    private var stage: Stage { .shared }
+
+    var body: some View {
+        let i = player.index, rest = open == 1 && !player.playing && flat && stage.swipe == 0
+        ZStack {
+            ForEach([i - 1, i + 1].filter { player.queue.indices.contains($0) }, id: \.self) { k in
+                Cover(player.queue[k], base, corner: corner / scale)
+                    .offset(x: CGFloat(k - i) * plan.size.width).opacity(stage.swipe != 0 && flat ? 1 : 0)
+            }
+            if let s = player.current {
+                ZStack {
+                    Cover(s, base, corner: 0).id(s.v)
+                    if player.source == .youtube, player.started {
+                        // it never leaves the tree, or the song would stop
+                        Hosted(view: player.youtube.view).opacity(player.video ? 1 : 0).animation(Move.quick, value: player.video)
+                            .allowsHitTesting(player.video)      // an advert's own buttons have to work
+                    }
+                }
+                .frame(width: base, height: base).clipShape(.rect(cornerRadius: corner / scale, style: .continuous))
+                .shadow(color: .black.opacity(0.42 * lift), radius: 26 / max(0.4, scale), y: 14)
+                .scaleEffect(rest ? 0.86 : 1).animation(Move.stage, value: rest)
+            }
+        }
+        .frame(width: base, height: base)
+        .offset(x: flat ? stage.swipe : 0)
+        .contentShape(.rect)
+        .held(flat ? .sleeve : .page, beside: true, on: player.isOpen)
+        .simultaneousGesture(stage.toss(plan.size), including: player.isOpen ? .subviews : .all)
+        .scaleEffect(scale).frame(width: base * scale, height: base * scale)
+        .accessibilityHidden(!player.video)
+    }
+}
+
+/// What the dock is made of: glass, with the light of the sleeve in it.
+struct DockGround: View {
+    let round: CGFloat
+    // it comes and goes with the player: the colour it had is there from the first frame
+    @State private var tint = Player.shared.current.flatMap { Covers.shared.litAlready($0.c)?.tint } ?? Color.raised
+    var body: some View {
+        let c = Player.shared.current?.c ?? ""
+        Color.clear.glassEffect(.regular.tint(tint.opacity(0.62)), in: .rect(cornerRadius: round, style: .continuous))
+            .task(id: c) { if !c.isEmpty, let l = await Covers.shared.light(c), !Task.isCancelled { withAnimation(.easeOut(duration: 0.6)) { tint = l.tint } } }
+            .accessibilityHidden(true)
+    }
+}
+
+struct DockFace: View {
+    let plan: Plan, notice: Player.Notice?, said: CGFloat, room: CGFloat, bare: Bool     // room: the window is out, and its place is free
+    @Environment(Way.self) private var way
+    private var player: Player { .shared }
+    private var stage: Stage { .shared }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let n = notice {
+                HStack(spacing: 14) {
+                    Text(n.text).font(.zy(14.5)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if let undo = n.undo { Button { Bump.press(); player.notice = nil; undo() } label: { Text(n.label).font(.zy(14.5, .semibold)).foregroundStyle(Color.amber).frame(height: 44).padding(.horizontal, 4) } }
+                }.padding(.horizontal, 18).frame(height: Plan.said).transition(.opacity)
+            }
+            if let s = player.current { song(s) }
+            HStack(spacing: 0) { tab(.today, .day, "今天"); tab(.music, .shelf, "我的音乐"); tab(.search, .find, "搜索") }.frame(height: Plan.tabs)
+        }.frame(maxHeight: .infinity, alignment: .bottom)
+    }
+
+    private func song(_ s: Song) -> some View {
+        HStack(spacing: 0) {
+            GeometryReader { box in
+                let i = player.index, w = box.size.width
+                ZStack(alignment: .leading) {
+                    ForEach([i - 1, i, i + 1].filter { player.queue.indices.contains($0) }, id: \.self) { k in
+                        let t = player.queue[k]
+                        HStack(spacing: 11) {
+                            Cover(t, 44, corner: 7).opacity(k == i && !bare ? 0 : 1).frame(width: 44 * (1 - room), alignment: .leading).opacity(1 - room)
+                            VStack(alignment: .leading, spacing: 1) {
+                                SongTitle(song: t, size: 15.5, weight: .medium)
+                                Text(t.artists).font(.zy(13)).foregroundStyle(Color.ink2).lineLimit(1)
+                            }
+                        }
+                        .padding(.leading, mix(0, -3, room)).frame(width: w, alignment: .leading)
+                        .offset(x: CGFloat(k - i) * stage.width + stage.slide).opacity(k == i || stage.slide != 0 ? 1 : 0)
+                    }
+                }.frame(maxHeight: .infinity)
+            }
+            .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.92), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
+            Button { Bump.press(); player.toggle() } label: { PlayGlyph(on: player.playing, size: 24).frame(width: 46, height: 52) }
+                .accessibilityLabel(player.playing ? Text("暂停") : Text("播放"))
+            Button { Bump.press(); player.next() } label: { GlyphView(.next, 22).frame(width: 44, height: 52) }.accessibilityLabel(Text("下一首"))
+        }
+        .buttonStyle(Press(scale: 0.86)).foregroundStyle(Color.ink)
+        .padding(.leading, 8 + 8 * room).padding(.trailing, 6).frame(height: Plan.row)
+        .overlay(alignment: .bottom) { Thread().padding(.horizontal, 16) }
+        .contentShape(.rect)
+        .onTapGesture { player.isOpen = true }
+        .held(.dock)
+        .accessibilityAction(named: Text("打开播放页")) { player.isOpen = true }
+    }
+
+    private func tab(_ t: Way.Tab, _ g: Glyph, _ name: LocalizedStringKey) -> some View {
+        let on = way.tab == t
+        return Button { Bump.step(); way.press(t) } label: {
+            VStack(spacing: 3) {
+                GlyphView(g, 23, pen: on ? 2.1 : 1.75).scaleEffect(on ? 1.04 : 1)
+                Text(name).font(.system(size: 10.5, weight: on ? .semibold : .medium))
+            }
+            .foregroundStyle(on ? Color.ink : Color.ink2).frame(maxWidth: .infinity).frame(height: Plan.tabs).contentShape(.rect)
+            .animation(Move.quick, value: on)
+        }.buttonStyle(Press(scale: 0.92)).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// How far the song is, along the edge of the dock's upper line.
+private struct Thread: View {
+    var body: some View {
+        let player = Player.shared, k = player.length > 0 ? min(1, player.elapsed / player.length) : 0
+        GeometryReader { box in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.1))
+                Capsule().fill(.white.opacity(0.62)).frame(width: box.size.width * k).animation(.linear(duration: 0.25), value: k)
+            }
+        }.frame(height: 2).accessibilityHidden(true)
+    }
+}
+
+/// Play turns into pause where it stands.
+struct PlayGlyph: View {
+    let on: Bool, size: CGFloat
+    var body: some View {
+        ZStack {
+            GlyphView(.play, size).scaleEffect(on ? 0.6 : 1).opacity(on ? 0 : 1)
+            GlyphView(.pause, size).scaleEffect(on ? 1 : 0.6).opacity(on ? 1 : 0)
+        }.animation(Move.quick, value: on)
+    }
+}

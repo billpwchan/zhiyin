@@ -2,7 +2,17 @@ import SwiftUI
 
 /// Where a tap can lead, from anywhere.
 enum Place: Hashable {
-    case today, kind(Lane), artist(id: String?, name: String), album(id: String, name: String), asked(Asked)
+    case kind(Lane), artist(id: String?, name: String), album(id: String, name: String), asked(Asked)
+
+    /// The name of its picture on the page that leads there.
+    var picture: String {
+        switch self {
+        case .kind(let l): "kind " + l.k
+        case .artist(let id, let name): "artist " + (id ?? name)
+        case .album(let id, _): "album " + id
+        case .asked(let a): "asked " + a.id
+        }
+    }
 }
 
 @Observable
@@ -12,12 +22,15 @@ final class Way {
     var paths: [Tab: [Place]] = [:]
     var again = 0                            // the tab they are on, pressed once more
     var settings = false
-    var typing = false                       // the keyboard is up: the bar makes room, unless YouTube's picture is in it
+    var typing = false                       // the keyboard is up: the dock makes room
+    var from: [Place: String] = [:]          // pages that grew out of a picture
 
-    func open(_ p: Place) {
+    /// `grown`: from its picture, which grows into the page.
+    func open(_ p: Place, grown: Bool = false) {
         guard !Pinch.busy else { return }
         Player.shared.isOpen = false
         guard paths[tab]?.last != p else { return }
+        from[p] = grown ? p.picture : nil
         paths[tab, default: []].append(p)
     }
     func press(_ t: Tab) {
@@ -36,24 +49,28 @@ struct SongTitle: View {
 
 struct Heart: View {
     let song: Song
-    var size: CGFloat = 19
+    var size: CGFloat = 20
+    var quiet = false                        // among many: it says yes without shouting
     @State private var beat = 0
+    @State private var fresh = false         // just pressed: red for a moment, whatever the place
     var body: some View {
         let on = Shelf.shared.isLiked(song)
         Button {
             guard !Pinch.busy else { return }
-            Bump.press()
-            if !on { beat += 1 }
+            if on { Bump.press() } else { Bump.love(); beat += 1; fresh = true; Task { try? await Task.sleep(for: .seconds(1.2)); fresh = false } }
             Shelf.shared.like(song, !on)
         } label: {
-            GlyphView(on ? .heartFull : .heart, size)
-                .foregroundStyle(on ? Color.heart : Color.ink3)
-                .keyframeAnimator(initialValue: 1.0, trigger: beat) { v, k in v.scaleEffect(k) } keyframes: { _ in
-                    SpringKeyframe(1.25, duration: 0.12); SpringKeyframe(1, duration: 0.2)
-                }
-                .frame(width: 44, height: 44).contentShape(.rect)
+            ZStack {
+                GlyphView(.heart, size).foregroundStyle(quiet ? Color.ink3 : Color.ink2).opacity(on ? 0 : 1)
+                GlyphView(.heartFull, size).foregroundStyle(quiet && !fresh ? Color.ink2 : Color.heart).scaleEffect(on ? 1 : 0.4).opacity(on ? 1 : 0)
+            }
+            .animation(Move.step, value: on).animation(.easeOut(duration: 0.4), value: fresh)
+            .keyframeAnimator(initialValue: 1.0, trigger: beat) { v, k in v.scaleEffect(k) } keyframes: { _ in
+                SpringKeyframe(1.28, duration: 0.13); SpringKeyframe(1, duration: 0.12); SpringKeyframe(1.12, duration: 0.11); SpringKeyframe(1, duration: 0.2)
+            }
+            .frame(width: 44, height: 44).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press(scale: 0.86))
         .accessibilityLabel(on ? Text("不再喜欢") : Text("喜欢"))
     }
 }
@@ -73,56 +90,115 @@ struct Beat: View {
     }
 }
 
+/// Everything that can be done with a song, the same wherever it is held or its dots are pressed.
+struct Doings: View {
+    let song: Song
+    var body: some View {
+        let on = Shelf.shared.isLiked(song)
+        Button { Bump.press(); Player.shared.putNext(song) } label: { Label("下一首放", systemImage: "text.line.first.and.arrowtriangle.forward") }
+        Button { on ? Bump.press() : Bump.love(); Shelf.shared.like(song, !on) } label: { Label(on ? "不再喜欢" : "喜欢", systemImage: on ? "heart.slash" : "heart") }
+        Divider()
+        Leads(song: song)
+        ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.v)")!) { Label("分享", systemImage: "square.and.arrow.up") }
+        Divider()
+        Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }
+    }
+}
 struct SongMenu: ViewModifier {
     let song: Song
-    @Environment(Way.self) private var way
-    func body(content: Content) -> some View {
-        content.contextMenu {
-            Button { Player.shared.putNext(song) } label: { Label("下一首放", systemImage: "text.line.first.and.arrowtriangle.forward") }
-            let on = Shelf.shared.isLiked(song)
-            Button { Shelf.shared.like(song, !on) } label: { Label(on ? "不再喜欢" : "喜欢", systemImage: on ? "heart.slash" : "heart") }
-            ForEach(song.a.prefix(2), id: \.self) { a in
-                Button { way.open(.artist(id: a.id, name: a.name)) } label: { Label(a.name, systemImage: "music.microphone") }
-            }
-            if let al = song.al, let id = al.id { Button { way.open(.album(id: id, name: al.name)) } label: { Label(al.name, systemImage: "square.stack") } }
-            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.v)")!) { Label("分享", systemImage: "square.and.arrow.up") }
-            Divider()
-            Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }
-        }
-    }
+    func body(content: Content) -> some View { content.contextMenu { Doings(song: song) } }
 }
 
 struct SongRow: View {
     let song: Song
     var tag: String?
     var number: Int?
+    var mine = false                         // a page of songs they like: the heart would say it again on every line
     let play: () -> Void
     private var player: Player { .shared }
 
     var body: some View {
-        let here = player.marked == song
-        HStack(spacing: 12) {
+        let here = player.marked == song, out = mine && Shelf.shared.isHidden(song)
+        HStack(spacing: 13) {
             Button(action: play) {
-                HStack(spacing: 12) {
-                    if let number, !here {
-                        Text("\(number)").font(.zy(15)).monospacedDigit().foregroundStyle(Color.ink3).frame(width: 30)
-                    } else if number != nil {
-                        Beat(on: player.playing).frame(width: 30)
+                HStack(spacing: 13) {
+                    if let number {
+                        ZStack { if here { Beat(on: player.playing) } else { Text("\(number)").font(.zy(15.5)).monospacedDigit().foregroundStyle(Color.ink3) } }.frame(width: 28)
                     } else {
-                        Cover(song, 48).overlay { if here { ZStack { Color.black.opacity(0.5); Beat(on: player.playing) }.clipShape(.rect(cornerRadius: 4)) } }
+                        Cover(song, 50, corner: 5).overlay { Color.black.opacity(here ? 0.5 : 0).clipShape(.rect(cornerRadius: 5)).overlay { if here { Beat(on: player.playing) } } }
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        SongTitle(song: song, weight: here ? .semibold : .regular)
-                        Text(song.artists).font(.zy(13.5)).foregroundStyle(Color.ink2).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        SongTitle(song: song, size: 16.5, weight: here ? .semibold : .regular)
+                        HStack(spacing: 6) {
+                            if let tag { Text(LocalizedStringKey(tag)).font(.zy(12, .medium)).foregroundStyle(Color.amber) }
+                            Text(song.artists).font(.zy(14)).foregroundStyle(Color.ink2).lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 4)
-                    if let tag { Text(LocalizedStringKey(tag)).font(.zy(12.5)).foregroundStyle(Color.amber) }
                 }.padding(.vertical, 7).contentShape(.rect)
-            }.buttonStyle(Press(scale: 0.985))
-            Heart(song: song).padding(.trailing, -8)
+            }.buttonStyle(Press(scale: 0.98))
+            if mine {
+                Menu { Doings(song: song) } label: { GlyphView(.more, 21).foregroundStyle(Color.ink3).frame(width: 44, height: 44).contentShape(.rect) }.padding(.trailing, -11).accessibilityLabel(Text("更多"))
+            } else { Heart(song: song, quiet: true).padding(.trailing, -11) }
         }
-        .modifier(SongMenu(song: song))
+        .opacity(out ? 0.4 : 1)
+        .modifier(SongMenu(song: song)).modifier(Sideways(song: song))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A line pushed aside does something at once: to the right it plays next, to the left it goes away.
+private struct Sideways: ViewModifier {
+    let song: Song
+    @State private var x: CGFloat = 0
+    @State private var ripe = false
+    private static let far: CGFloat = 76
+    func body(content: Content) -> some View {
+        content.offset(x: x)
+            .background(alignment: x > 0 ? .leading : .trailing) {
+                if x != 0 {
+                    GlyphView(x > 0 ? .next : .no, 22, pen: 2.2).foregroundStyle(ripe ? Color.ground : Color.ink2)
+                        .frame(width: 44, height: 44).background(ripe ? (x > 0 ? Color.amber : Color.paper) : Color.fill, in: .circle)
+                        .scaleEffect(ripe ? 1 : 0.8 + 0.2 * min(1, abs(x) / Self.far)).opacity(Double(min(1, abs(x) / 40))).animation(Move.quick, value: ripe)
+                        .accessibilityHidden(true)
+                }
+            }
+            .gesture(Aside { d in
+                guard let d else {
+                    if ripe { if x > 0 { Player.shared.putNext(song) } else { Player.shared.dismiss(song) } }
+                    ripe = false
+                    return withAnimation(Move.step) { x = 0 }
+                }
+                let far = abs(d) > Self.far
+                x = far ? (d > 0 ? 1 : -1) * (Self.far + (abs(d) - Self.far) * 0.35) : d
+                if far != ripe { ripe = far; if far { Bump.land() } else { Bump.step() } }
+            })
+    }
+}
+
+/// A finger going sideways over a line of a list that scrolls up and down. The very edge stays for going back.
+struct Aside: UIGestureRecognizerRepresentable {
+    static let name = "zy.aside"
+    let change: (CGFloat?) -> Void
+    final class Only: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let g = g as? UIPanGestureRecognizer, let v = g.view else { return false }
+            let s = g.velocity(in: v)
+            return abs(s.x) > abs(s.y) * 1.6 && g.location(in: v.window).x > 36
+        }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Only { Only() }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.name = Self.name; g.maximumNumberOfTouches = 1; g.delegate = context.coordinator
+        return g
+    }
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        switch g.state {
+        case .began, .changed: change(g.translation(in: g.view).x)
+        case .ended, .cancelled, .failed: change(nil)
+        default: break
+        }
     }
 }
 
@@ -130,17 +206,18 @@ struct SongList: View {
     let songs: [Song]
     var kinds: [String: String] = [:]
     var numbered = false
+    var mine = false
     var all: [Song]?                         // the list a tap plays through, when only part of it shows
     var src = "pick"
 
     var body: some View {
         LazyVStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.element.v) { i, s in
-                SongRow(song: s, tag: kinds[s.v] == "new" ? "新" : kinds[s.v] == "again" ? "再听" : nil, number: numbered ? i + 1 : nil) {
+                SongRow(song: s, tag: kinds[s.v] == "new" ? "新" : kinds[s.v] == "again" ? "再听" : nil, number: numbered ? i + 1 : nil, mine: mine) {
                     Player.shared.play(all ?? songs, at: (all ?? songs).firstIndex(of: s) ?? i, src: src)
-                }
+                }.transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(x: -60))))
             }
-        }.padding(.horizontal, 20)
+        }.padding(.horizontal, 20).animation(Move.step, value: songs.count)
     }
 }
 
@@ -182,47 +259,130 @@ struct FaceTile: View {
     let face: Face
     @Environment(Way.self) private var way
     var body: some View {
-        Button { way.open(.artist(id: face.id, name: face.name)) } label: {
+        Button { way.open(.artist(id: face.id, name: face.name), grown: true) } label: {
             VStack(spacing: 8) {
-                Cover(face.thumb, 104, corner: 52)
+                Cover(face.thumb, 104, corner: 52).grows(.artist(id: face.id, name: face.name), corner: 52)
                 Text(face.name).font(.zy(13.5)).foregroundStyle(Color.ink).lineLimit(1)
             }.frame(width: 104)
         }.buttonStyle(Press())
     }
 }
 
-/// A page of the app: scrolls under the clock, ends above the player.
-struct Page<Content: View>: View {
+/// A page: its picture at the top, going up under the clock; then what it has. Once the picture has gone the name stands
+/// in a line at the top, with the play button beside it.
+struct Page<Head: View, Content: View>: View {
+    let name: String
     var pushed = false
+    var cover = ""                           // what gives the page its light
+    var tall: CGFloat = 0                    // how far down the head reaches: where the name goes out of sight
+    var songs: [Song] = []
+    var src = "station"
+    @ViewBuilder let head: Head
     @ViewBuilder let content: Content
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.plan) private var plan
     @Environment(Way.self) private var way
     @State private var top = ScrollPosition(edge: .top)
-    @State private var under = false
+    @State private var gone = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) { content }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, pushed ? 50 : 14).padding(.bottom, 26)
+            VStack(alignment: .leading, spacing: 0) { head; content }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 30)
         }
-        .aboveBar()
-        .scrollIndicators(.hidden)
-        .scrollPosition($top)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 8 } action: { under = $1 }
-        .overlay(alignment: .top) { Fade(on: under) }
-        .overlay(alignment: .topLeading) {
-            if pushed {
-                Button { dismiss() } label: {
-                    GlyphView(.back, 24).foregroundStyle(Color.ink).frame(width: 40, height: 40)
-                        .background(Color.ground.opacity(under ? 0.72 : 0), in: .circle).animation(.easeOut(duration: 0.18), value: under)
-                        .frame(width: 48, height: 48).contentShape(.rect)
-                }
-                    .buttonStyle(Press()).padding(.leading, 6).accessibilityLabel(Text("返回"))
-            }
-        }
+        .ignoresSafeArea(edges: .top).aboveDock()
+        .scrollIndicators(.hidden).scrollPosition($top)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > tall - plan.safe.top - 60 } action: { gone = $1 }
+        .background(alignment: .top) { PageLight(cover: cover) }
+        .overlay(alignment: .top) { TopLine(name: name, pushed: pushed, shown: gone, songs: songs, src: src) }
         .onChange(of: way.again) { if !pushed { withAnimation(.easeOut(duration: 0.3)) { top.scrollTo(edge: .top) } } }
         .bare()
+    }
+}
+
+/// The page's own colour, from its picture, going out downwards.
+struct PageLight: View {
+    let cover: String
+    @State private var light: UIImage?
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.ground
+            if let light {
+                Image(uiImage: light).resizable().frame(height: 760).opacity(0.92)
+                    .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.8), location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.transition(.opacity)
+            }
+        }
+        .ignoresSafeArea().accessibilityHidden(true)
+        .onAppear { light = Covers.shared.litAlready(cover)?.image }
+        .task(id: cover) { if !cover.isEmpty, light == nil, let l = await Covers.shared.light(cover), !Task.isCancelled { withAnimation(.easeOut(duration: 0.4)) { light = l.image } } }
+    }
+}
+
+struct TopLine: View {
+    let name: String, pushed: Bool, shown: Bool
+    var songs: [Song] = [], src = "station"
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.plan) private var plan
+    var body: some View {
+        ZStack {
+            Text(name).font(.zy(17, .semibold)).foregroundStyle(Color.ink).lineLimit(1).padding(.horizontal, 64).opacity(shown ? 1 : 0).offset(y: shown ? 0 : 6)
+            HStack {
+                if pushed {
+                    Button { dismiss() } label: {
+                        GlyphView(.back, 21, pen: 2.2).foregroundStyle(Color.ink).offset(x: -1).frame(width: 38, height: 38)
+                            .background { Circle().fill(.black.opacity(shown ? 0 : 0.34)) }.frame(width: 48, height: 48).contentShape(.rect)
+                    }.buttonStyle(Press(scale: 0.88)).accessibilityLabel(Text("返回"))
+                }
+                Spacer()
+                if !songs.isEmpty { PlayDisc(songs: songs, src: src, side: 36).frame(width: 48, height: 48).scaleEffect(shown ? 1 : 0.6).opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown) }
+            }.padding(.horizontal, 10)
+        }
+        .frame(height: 48).padding(.top, plan.safe.top)
+        .background { Rectangle().fill(.ultraThinMaterial).overlay(Color.ground.opacity(0.62)).mask { LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -18).opacity(shown ? 1 : 0).allowsHitTesting(false) }
+        .animation(Move.quick, value: shown).ignoresSafeArea(edges: .top)
+    }
+}
+
+/// Plays a page, and is the pause button while it does.
+struct PlayDisc: View {
+    let songs: [Song]
+    var src = "station"
+    var side: CGFloat = 60
+    var act: (() -> Void)?
+    private var player: Player { .shared }
+    var body: some View {
+        let here = player.marked.map { m in songs.contains(m) && player.queue.count >= min(songs.count, 2) } ?? false, on = here && player.playing
+        Button {
+            guard !Pinch.busy else { return }
+            Bump.press()
+            if here { player.toggle() } else if let act { act() } else { player.play(songs, src: src) }
+        } label: {
+            PlayGlyph(on: on, size: side * 0.44).foregroundStyle(Color.ground).frame(width: side, height: side).background(Color.paper, in: .circle)
+        }
+        .buttonStyle(Press(scale: 0.9)).opacity(songs.isEmpty ? 0.4 : 1).disabled(songs.isEmpty)
+        .accessibilityLabel(on ? Text("暂停") : Text("播放"))
+    }
+}
+
+/// A picture from edge to edge at the top of a page, with the page's name on it. Pulled down it grows; scrolled away it
+/// goes slower than the page.
+struct Poster<Words: View>: View {
+    let cover: String, tall: CGFloat
+    @ViewBuilder let words: Words
+    @Environment(\.plan) private var plan
+    var body: some View {
+        let w = plan.size.width
+        ZStack(alignment: .bottomLeading) {
+            Cover(cover, max(w, tall), corner: 0)
+                .frame(width: w, height: tall).clipped()
+                .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .black.opacity(0), location: 0.24), .init(color: .black.opacity(0), location: 0.45), .init(color: .black.opacity(0.5), location: 0.8)], startPoint: .top, endPoint: .bottom) }
+                // it goes out into the page's own light: no line where it ends
+                .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .black.opacity(0.62), location: 0.68), .init(color: .black.opacity(0.2), location: 0.86), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+                .visualEffect { c, g in
+                    let y = g.frame(in: .scrollView).minY, k = y > 0 ? 1 + y / max(1, g.size.height) : 1
+                    return c.scaleEffect(k, anchor: .bottom).offset(y: y < 0 ? -y * 0.32 : 0)
+                }
+            words.padding(.horizontal, 20).padding(.bottom, 6)
+        }.frame(width: w, height: tall)
     }
 }
 
@@ -231,12 +391,25 @@ extension View {
     func bare() -> some View {
         toolbar(.hidden, for: .navigationBar).containerBackground(.clear, for: .navigation).background { SwipeBack().accessibilityHidden(true) }
     }
-    /// Room under the last line for the tabs and the song playing above them.
-    func aboveBar() -> some View { modifier(AboveBar()) }
+    /// Room under the last line for the dock, and for YouTube's window while it stands there.
+    func aboveDock() -> some View { modifier(AboveDock()) }
+    /// This picture grows into the page it leads to.
+    func grows(_ p: Place, corner: CGFloat) -> some View { modifier(Grows(id: p.picture, corner: corner)) }
 }
 
-private struct AboveBar: ViewModifier {
-    func body(content: Content) -> some View { content.safeAreaPadding(.bottom, Bar.height + (Player.shared.current == nil ? 0 : Mini.height + 6)) }
+private struct AboveDock: ViewModifier {
+    @Environment(\.plan) private var plan
+    func body(content: Content) -> some View {
+        let d = plan.dock(song: Player.shared.current == nil ? 0 : 1, said: 0), window = Player.shared.needsWindow && Stage.shared.corner.y == 1
+        content.safeAreaPadding(.bottom, plan.size.height - d.minY - plan.safe.bottom + (window ? Plan.window + 10 : 0))
+    }
+}
+private struct Grows: ViewModifier {
+    let id: String, corner: CGFloat
+    @Environment(\.pictures) private var space
+    func body(content: Content) -> some View {
+        if let space { content.matchedTransitionSource(id: id, in: space) { $0.clipShape(.rect(cornerRadius: corner)) } } else { content }
+    }
 }
 
 /// Hiding the navigation bar turns its swipes off; this turns them on again. From the edge it wins over a row of covers
@@ -252,7 +425,9 @@ private struct SwipeBack: UIViewControllerRepresentable {
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { (nav?.viewControllers.count ?? 0) > 1 }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy o: UIGestureRecognizer) -> Bool { g === nav?.interactivePopGestureRecognizer && o.view is UIScrollView }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf o: UIGestureRecognizer) -> Bool {
-            guard g === nav?.interactiveContentPopGestureRecognizer, let v = o.view as? UIScrollView else { return false }
+            guard g === nav?.interactiveContentPopGestureRecognizer else { return false }
+            if o.name == Aside.name { return true }
+            guard let v = o.view as? UIScrollView else { return false }
             return v.contentSize.width > v.bounds.width + 1
         }
     }

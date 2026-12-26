@@ -38,6 +38,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UIUserInterfaceStyle: Dark
         UIBackgroundModes: [audio]
+        CADisableMinimumFrameDurationOnPhone: true      # 120 frames where the screen has them
         ITSAppUsesNonExemptEncryption: false
         NSAppleMusicUsageDescription: 用你的 Apple Music 播放整首歌，锁屏也不停。
         NSAppTransportSecurity:

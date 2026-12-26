@@ -7,21 +7,29 @@ struct ArtistView: View {
     @State private var more: [Song] = []
     private var shelf: Shelf { .shared }
 
+    @Environment(\.plan) private var plan
+
     var body: some View {
-        let own = shelf.own(by: page?.id ?? id ?? "", page?.name ?? name)
-        Page(pushed: true) {
-            VStack(alignment: .leading, spacing: 0) {
-                Cover(page?.thumb ?? "", 168, corner: 84).padding(.bottom, 18)
-                Text(page?.name ?? name).h1()
-                if !own.isEmpty { Text("你喜欢 \(own.count) 首").font(.zy(15)).foregroundStyle(Color.ink2).padding(.top, 6) }
-                MainButton(title: "播放", glyph: .play) { Player.shared.play(own + more, src: "station") }.padding(.top, 18).opacity(own.isEmpty && more.isEmpty ? 0.4 : 1).disabled(own.isEmpty && more.isEmpty)
-            }.padding(.horizontal, 20)
+        let own = shelf.own(by: page?.id ?? id ?? "", page?.name ?? name), title = page?.name ?? name, tall = min(plan.size.width, plan.size.height * 0.48)
+        let face = page?.thumb ?? own.first?.c ?? ""
+        Page(name: title, pushed: true, cover: face, tall: tall, songs: own + more) {
+            Poster(cover: face, tall: tall) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(title).font(.zy(40, .bold)).tracking(-0.8).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                        Text(own.isEmpty ? " " : "你喜欢 \(own.count) 首").font(.zy(14.5)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    PlayDisc(songs: own + more, side: 60)
+                }
+            }
+        } content: {
             if !own.isEmpty {
-                Text("你喜欢的").h2().padding(.horizontal, 20).padding(.top, 36).padding(.bottom, 4)
-                SongList(songs: own)
+                Text("你喜欢的").h2().padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 4)
+                SongList(songs: own, mine: true)
             }
             if !more.isEmpty {
-                Text(own.isEmpty ? "大家听得最多的" : "你还没喜欢过的").h2().padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 4)
+                Text(own.isEmpty ? "大家听得最多的" : "你还没喜欢过的").h2().padding(.horizontal, 20).padding(.top, own.isEmpty ? 26 : 36).padding(.bottom, 4)
                 SongList(songs: Array(more.prefix(10)), all: more)
             }
             if let p = page {
@@ -45,8 +53,8 @@ struct ArtistView: View {
             guard let at else { failed = true; return }
             let p: ArtistPage = try await Server.shared.get("api/catalog/artist", ["id": at])
             let own = Set(shelf.own(by: p.id, p.name).map(\.v))
-            more = shelf.meet(p.songs).filter { !own.contains($0.v) }
-            page = p
+            let met = shelf.meet(p.songs).filter { !own.contains($0.v) }
+            withAnimation(Move.quick) { more = met; page = p }
         } catch is CancellationError {} catch { failed = true }
     }
 }
@@ -55,12 +63,12 @@ struct ReleaseTile: View {
     let release: Release
     @Environment(Way.self) private var way
     var body: some View {
-        Button { way.open(.album(id: release.id, name: release.title)) } label: {
+        Button { way.open(.album(id: release.id, name: release.title), grown: true) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Cover(release.thumb, 136)
-                Text(release.title).font(.zy(13.5)).foregroundStyle(Color.ink).lineLimit(1).padding(.top, 7)
-                Text(release.year).font(.zy(12.5)).monospacedDigit().foregroundStyle(Color.ink3).padding(.top, 1)
-            }.frame(width: 136, alignment: .leading)
+                Cover(release.thumb, 148, corner: 6).grows(.album(id: release.id, name: release.title), corner: 6)
+                Text(release.title).font(.zy(14.5)).foregroundStyle(Color.ink).lineLimit(1).padding(.top, 7)
+                Text(release.year).font(.zy(13)).monospacedDigit().foregroundStyle(Color.ink3).padding(.top, 1)
+            }.frame(width: 148, alignment: .leading)
         }.buttonStyle(Press())
     }
 }
@@ -72,21 +80,30 @@ struct AlbumView: View {
     @State private var failed = false
     @Environment(Way.self) private var way
 
+    @Environment(\.plan) private var plan
+
     var body: some View {
-        Page(pushed: true) {
+        let side = min(plan.size.width - 120, plan.size.height * 0.34), title = page?.title ?? name, face = songs.first?.c ?? ""
+        Page(name: title, pushed: true, cover: face, tall: plan.safe.top + side + 110, songs: songs) {
             VStack(alignment: .leading, spacing: 0) {
-                Cover(songs.first?.c ?? "", 220).padding(.bottom, 20)
-                Text(page?.title ?? name).h1()
-                if let p = page, let s = songs.first {
-                    let liked = songs.filter { Shelf.shared.isLiked($0) }.count
-                    Button { if let a = s.a.first { way.open(.artist(id: a.id, name: a.name)) } } label: {
-                        Text([s.artists, p.year].filter { !$0.isEmpty }.joined(separator: Say.comma)).font(.zy(16)).foregroundStyle(Color.ink2)
-                    }.padding(.top, 6)
-                    Text(liked > 0 ? "\(songs.count) 首，你喜欢 \(liked) 首" : "\(songs.count) 首").font(.zy(14)).foregroundStyle(Color.ink3).padding(.top, 3)
+                Cover(face, side, corner: 8).shadow(color: .black.opacity(0.45), radius: 26, y: 14).frame(maxWidth: .infinity).padding(.top, plan.safe.top + 26).padding(.bottom, 26)
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(title).font(.zy(29, .bold)).tracking(-0.5).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                        if let p = page, let s = songs.first {
+                            let liked = songs.filter { Shelf.shared.isLiked($0) }.count
+                            Button { if let a = s.a.first { way.open(.artist(id: a.id, name: a.name)) } } label: {
+                                Text([s.artists, p.year].filter { !$0.isEmpty }.joined(separator: Say.comma)).font(.zy(16.5, .medium)).foregroundStyle(Color.ink).lineLimit(1)
+                            }
+                            Text(liked > 0 ? "\(songs.count) 首，你喜欢 \(liked) 首" : "\(songs.count) 首").font(.zy(14)).foregroundStyle(Color.ink2)
+                        } else { Text(verbatim: " ").font(.zy(16.5)); Text(verbatim: " ").font(.zy(14)) }
+                    }
+                    Spacer(minLength: 0)
+                    PlayDisc(songs: songs, side: 60)
                 }
-                MainButton(title: "播放", glyph: .play) { Player.shared.play(songs, src: "station") }.padding(.top, 18).padding(.bottom, 12).opacity(songs.isEmpty ? 0.4 : 1).disabled(songs.isEmpty)
             }.padding(.horizontal, 20)
-            SongList(songs: songs, numbered: true)
+        } content: {
+            SongList(songs: songs, numbered: true).padding(.top, 14)
             if failed { Failed { failed = false; Task { await load() } } }
         }.task { await load() }
     }
@@ -94,7 +111,7 @@ struct AlbumView: View {
         guard page == nil else { return }
         do {
             let p: AlbumPage = try await Server.shared.get("api/catalog/album", ["id": id])
-            songs = Shelf.shared.meet(p.songs); page = p
+            let met = Shelf.shared.meet(p.songs); withAnimation(Move.quick) { songs = met; page = p }
         } catch is CancellationError {} catch { failed = true }
     }
 }

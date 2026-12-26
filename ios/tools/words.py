@@ -39,19 +39,14 @@ YouTube Music 里没有这位的歌手页 | YouTube Music 沒有這位的歌手�
 账号与播放 | 帳戶與播放 | Account and playback
 关闭 | 關閉 | Close
 用什么放歌 | 用甚麼放歌 | Play songs with
-视频窗口要留在屏幕上，锁屏或离开知音就停 | 影片視窗要留在螢幕上，鎖屏或離開知音就停 | The video stays on screen; it stops when you lock the phone or leave Zhiyin
-看看 Apple Music | 看看 Apple Music | See Apple Music
-去系统设置里允许 | 去系統設定裡允許 | Allow it in Settings
 账号 | 帳戶 | Account
 在网站上管理账号 | 在網站上管理帳戶 | Manage your account on the website
 语言 | 語言 | Language
 隐私 | 私隱 | Privacy
 退出登录 | 登出 | Sign out
 退出后，这台手机上的曲库会删掉 | 登出後，這部手機上的曲庫會刪掉 | Signing out removes your library from this phone
-整首播放，锁屏也不停 | 整首播放，鎖屏也不停 | Whole songs, and they keep playing when the phone is locked
 这个 Apple 账号还没有订阅 | 這個 Apple 帳戶還沒有訂閱 | This Apple Account has no subscription yet
 还没有允许知音使用 Apple Music | 還沒有允許知音使用 Apple Music | Zhiyin isn’t allowed to use Apple Music yet
-整首播放，锁屏也不停；需要订阅 | 整首播放，鎖屏也不停；需要訂閱 | Whole songs, also when the phone is locked. Needs a subscription
 全部 | 全部 | All
 国语 | 國語 | Mandarin
 粤语 | 粵語 | Cantonese
@@ -74,15 +69,11 @@ YouTube Music 里没有这位的歌手页 | YouTube Music 沒有這位的歌手�
 收起 | 收起 | Close player
 歌词 | 歌詞 | Lyrics
 播放到别的设备 | 播放到別的裝置 | Play on another device
-在 YouTube Music 里打开 | 在 YouTube Music 開啟 | Open in YouTube Music
 接下来 | 接下來 | Up next
-专辑：%@ | 專輯：%@ | Album: %@
 不想听这首 | 不想聽這首 | Not this one
 上一首 | 上一首 | Previous
 暂停 | 暫停 | Pause
 下一首 | 下一首 | Next
-播放到 | 播放到 | Play songs with
-分享这首 | 分享這首 | Share this song
 更多 | 更多 | More
 进度 | 進度 | Position
 这首没有找到歌词 | 這首沒有找到歌詞 | No lyrics found for this one
@@ -110,7 +101,6 @@ YouTube Music 里没有这位的歌手页 | YouTube Music 沒有這位的歌手�
 你放得最多的 | 你放得最多的 | You play these most
 你的 | 你的 | Yours
 按这句话排一张歌单 | 按這句話排一張歌單 | Make a list from this
-「%@」 | 「%@」 | “%@”
 歌手 | 歌手 | Artists
 没有找到。换个写法，或者只写歌手名试试。 | 沒有找到。換個寫法，或者只寫歌手名試試。 | Nothing found. Try another spelling, or only the artist.
 现在连不上，只能找到你自己的歌。 | 現在連不上，只能找到你自己的歌。 | No connection, so only your own songs can be found.
@@ -120,6 +110,17 @@ YouTube Music 里没有这位的歌手页 | YouTube Music 沒有這位的歌手�
 往年的这几天，你喜欢上的 | 往年的這幾天，你喜歡上的 | Liked this week in other years
 有一阵没听了 | 有一陣沒聽了 | It’s been a while
 你喜欢的歌手，今年的新歌 | 你喜歡的歌手，今年的新歌 | New this year from artists you like
+从这首起交给 YouTube Music | 從這首起交給 YouTube Music | Hands the list to YouTube Music from this song on
+单曲循环 | 單曲循環 | Repeat this song
+去 YouTube Music 放 | 到 YouTube Music 播放 | Play in YouTube Music
+后面的换了个顺序 | 後面的換了個順序 | New order for what comes next
+在知音里开一个视频窗口。离开知音或锁屏就停 | 在知音裡開一個影片視窗。離開知音或鎖屏就停 | In a video window here. Stops when you lock the phone or leave Zhiyin
+就在知音里放，锁屏不停 | 就在知音裡放，鎖屏不停 | Right here, and on with the phone locked
+就在知音里放，锁屏不停，要有订阅 | 就在知音裡放，鎖屏不停，要有訂閱 | Right here, and on with the phone locked. Needs a subscription
+知音排歌，它来放。锁屏不停，要有 Premium | 知音排歌，它來放。鎖屏不停，要有 Premium | Zhiyin makes the list, it plays on with the phone locked. Needs Premium
+离开知音，YouTube 窗口就停 | 離開知音，YouTube 視窗就停 | The YouTube window stops when you leave
+锁屏也放 | 鎖屏也放 | Keep playing
+锁屏接着听 | 鎖屏接著聽 | Listen with phone locked
 %lld 首，%@，%lld 首新的 | %1$lld 首，%2$@，%3$lld 首新的 | %1$lld songs, %2$@, %3$lld new
 """
 INFO = {"CFBundleDisplayName": ("知音", "知音", "Zhiyin"),

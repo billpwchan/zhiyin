@@ -9,7 +9,7 @@ final class Walk: XCTestCase {
 
     @MainActor private func open(_ more: [String] = [], signedIn: Bool = true) {
         let a = XCUIApplication()
-        a.launchArguments = ["-zy.origin", env["ORIGIN"] ?? "http://localhost:8853"] + (signedIn ? ["-zy.uid", "bill"] : []) + (env["ARGS"]?.split(separator: " ").map(String.init) ?? []) + more
+        a.launchArguments = ["-source", "youtube", "-zy.origin", env["ORIGIN"] ?? "http://localhost:8853"] + (signedIn ? ["-zy.uid", "bill"] : []) + (env["ARGS"]?.split(separator: " ").map(String.init) ?? []) + more
         a.launch()
         Self.app = a
     }
@@ -21,6 +21,9 @@ final class Walk: XCTestCase {
     @MainActor private func tab(_ i: Int) { app.buttons.matching(NSPredicate(format: "label IN %@", [["今天", "Today"], ["我的音乐", "我的音樂", "My music"], ["搜索", "搜尋", "Search"]][i])).firstMatch.tap() }
     @MainActor private func press(_ names: String...) { app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch.tap() }
     @MainActor private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+
+    /// The song's line in the dock, on any phone: just over the tabs.
+    @MainActor private var line: XCUICoordinate { let t = app.buttons.matching(NSPredicate(format: "label IN %@", ["今天", "Today"])).firstMatch.frame; return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 110, dy: t.minY - 30)) }
 
     /// The first kind of music on the page, wherever this phone puts it.
     @MainActor private func kind() { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "东京律动")).firstMatch.tap() }
@@ -73,8 +76,8 @@ final class Walk: XCTestCase {
             XCTAssertFalse(has("返回", "Back"), "a swipe from the edge goes back at \(y)")
         }
         kind(); Thread.sleep(forTimeInterval: 1.5)
-        at(0.8, 0.45).press(forDuration: 0.05, thenDragTo: at(0.2, 0.45)); Thread.sleep(forTimeInterval: 0.6)
-        at(0.3, 0.45).press(forDuration: 0.05, thenDragTo: at(0.8, 0.45)); shot("45-shelf", after: 1.2)
+        at(0.8, 0.62).press(forDuration: 0.05, thenDragTo: at(0.2, 0.62)); Thread.sleep(forTimeInterval: 0.6)
+        at(0.3, 0.62).press(forDuration: 0.05, thenDragTo: at(0.8, 0.62)); shot("45-shelf", after: 1.2)
         XCTAssert(has("返回", "Back"), "covers scroll back without leaving the page")
     }
 
@@ -110,7 +113,7 @@ final class Walk: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "a waiting song moves up")
         row.press(forDuration: 1.2); Thread.sleep(forTimeInterval: 0.8); press("不想听", "不想聽", "Not for me"); shot("72-not", after: 1)
         press("撤销", "復原", "撤銷", "Undo"); Thread.sleep(forTimeInterval: 1)
-        at(0.75, 0.70).tap(); Thread.sleep(forTimeInterval: 1.5); press("接下来", "接下來", "Up next"); shot("73-queue", after: 1.5)
+        line.tap(); Thread.sleep(forTimeInterval: 1.5); press("接下来", "接下來", "Up next"); shot("73-queue", after: 1.5)
         XCTAssert(has("暂停", "暫停", "Pause"), "goes on playing through all of it")
     }
 
@@ -121,7 +124,7 @@ final class Walk: XCTestCase {
         press("下一首", "Next"); Thread.sleep(forTimeInterval: 14); shot("60-before")
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5); app.terminate()
         open(); shot("61-again", after: 4)
-        at(0.4, 0.86).tap(); shot("62-open", after: 1.5)
+        line.tap(); shot("62-open", after: 1.5)
         let place = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["进度", "進度", "Position"])).firstMatch.value as? String ?? ""
         print("WORDS place", place)
         XCTAssertFalse(place.isEmpty || place.hasPrefix("0:00"), "opens where it was left")
@@ -134,7 +137,7 @@ final class Walk: XCTestCase {
     @MainActor func testWords() {
         open(); Thread.sleep(forTimeInterval: 4)
         press("播放", "Play"); Thread.sleep(forTimeInterval: 5)
-        at(0.75, 0.70).tap(); Thread.sleep(forTimeInterval: 2)
+        line.tap(); Thread.sleep(forTimeInterval: 2)
         let q = app.buttons.matching(NSPredicate(format: "label IN %@", ["歌词", "歌詞", "Lyrics"]))
         for b in q.allElementsBoundByIndex { print("WORDS", b.label, b.frame, b.isHittable) }
         q.firstMatch.tap(); shot("30-words", after: 3)
@@ -147,7 +150,7 @@ final class Walk: XCTestCase {
         Thread.sleep(forTimeInterval: 5)
         press("播放", "Play"); shot("20-playing", after: 7)
         XCTAssert(has("暂停", "暫停", "Pause"), "plays")
-        at(0.75, 0.70).tap(); shot("21-now", after: 2.5)
+        line.tap(); shot("21-now", after: 2.5)
         XCTAssert(has("歌词", "歌詞", "Lyrics"), "opens")
         XCTAssert(has("暂停", "暫停", "Pause"), "goes on playing while it opens")
         press("歌词", "歌詞", "Lyrics"); shot("22-words", after: 3)
@@ -159,5 +162,47 @@ final class Walk: XCTestCase {
         XCTAssert(has("播放", "Play"), "pauses")
         at(0.5, 0.2).press(forDuration: 0.03, thenDragTo: at(0.5, 0.8)); shot("26-closed", after: 1.2)
         XCTAssertFalse(has("歌词", "歌詞", "Lyrics"), "goes away downwards")
+    }
+
+    /// One sitting, the way a hand does it, for a recording: looked at frame by frame afterwards.
+    @MainActor func testFeel() {
+        open(); continueAfterFailure = true
+        let t0 = Date.now
+        func say(_ w: String) { print("FEEL", String(format: "%.2f", Date.now.timeIntervalSince(t0)), w) }
+        Thread.sleep(forTimeInterval: 4); say("play"); press("播放", "Play"); Thread.sleep(forTimeInterval: 7)
+        say("scroll"); app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 1); app.swipeUp(); Thread.sleep(forTimeInterval: 1.2)
+        say("open"); line.tap(); Thread.sleep(forTimeInterval: 1.6)
+        say("close by finger"); at(0.5, 0.2).press(forDuration: 0.03, thenDragTo: at(0.5, 0.75), withVelocity: 900, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 1.2)
+        say("open by finger"); line.press(forDuration: 0.05, thenDragTo: at(0.3, 0.3), withVelocity: 500, thenHoldForDuration: 0.4); Thread.sleep(forTimeInterval: 1.2)
+        say("half pull"); at(0.5, 0.25).press(forDuration: 0.05, thenDragTo: at(0.5, 0.42), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.8)
+        say("swipe song"); at(0.85, 0.35).press(forDuration: 0.03, thenDragTo: at(0.2, 0.35), withVelocity: 700, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 5)
+        say("words"); press("歌词", "歌詞", "Lyrics"); Thread.sleep(forTimeInterval: 4)
+        say("queue"); press("接下来", "接下來", "Up next"); Thread.sleep(forTimeInterval: 1.6)
+        say("sleeve"); press("接下来", "接下來", "Up next"); Thread.sleep(forTimeInterval: 1)
+        say("pause"); for b in app.buttons.matching(NSPredicate(format: "label == %@", "暂停")).allElementsBoundByIndex { print("WORDS pause", b.frame, b.isHittable) }; press("暂停", "暫停", "Pause"); Thread.sleep(forTimeInterval: 1)
+        say("close"); at(0.5, 0.2).press(forDuration: 0.03, thenDragTo: at(0.5, 0.75), withVelocity: 900, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 1.2)
+        say("end")
+    }
+
+    /// The pages: a picture grows into its page and back, a line pushed aside, the songs closer together.
+    @MainActor func testTurn() {
+        open(); continueAfterFailure = true
+        let t0 = Date.now
+        func say(_ w: String) { print("FEEL", String(format: "%.2f", Date.now.timeIntervalSince(t0)), w) }
+        Thread.sleep(forTimeInterval: 4)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "나의")).firstMatch
+        say("push right"); let r = row.frame.midY / app.frame.height; at(0.3, r).press(forDuration: 0.03, thenDragTo: at(0.75, r), withVelocity: 500, thenHoldForDuration: 0.2); shot("80-next", after: 0.8)
+        say("push left"); let f = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fall In")).firstMatch.frame.midY / app.frame.height; at(0.7, f).press(forDuration: 0.03, thenDragTo: at(0.1, f), withVelocity: 500, thenHoldForDuration: 0.2); shot("81-away", after: 1)
+        press("撤销", "復原", "Undo"); Thread.sleep(forTimeInterval: 1)
+        say("music"); tab(1); shot("82-music", after: 1.2); say("kind"); kind(); shot("83-kind", after: 1.4)
+        say("back"); at(0.0, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5), withVelocity: 700, thenHoldForDuration: 0); shot("84-back", after: 1)
+        say("density"); app.swipeUp(); Thread.sleep(forTimeInterval: 1); pinch(0.5); Thread.sleep(forTimeInterval: 1)
+        say("years"); at(0.965, 0.42).press(forDuration: 0.2, thenDragTo: at(0.965, 0.5), withVelocity: .slow, thenHoldForDuration: 0.1); shot("85-years", after: 0.3)
+        say("account"); tab(0); at(0.5, 0.3).press(forDuration: 0.03, thenDragTo: at(0.5, 0.9), withVelocity: 2000, thenHoldForDuration: 0); Thread.sleep(forTimeInterval: 1)
+        press("账号与播放", "帳戶與播放", "Account and playback"); shot("86-account", after: 1.5)
+        app.terminate()
+        // nothing chosen yet: the first song asks what should play it
+        open(["-source", ""]); Thread.sleep(forTimeInterval: 3); press("播放", "Play"); shot("87-ask", after: 1.6)
+        say("end")
     }
 }

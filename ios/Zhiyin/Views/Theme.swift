@@ -21,8 +21,8 @@ extension Font {
 }
 
 extension View {
-    func h1() -> some View { font(.zy(31, .semibold)).tracking(-0.3).foregroundStyle(Color.ink) }
-    func h2() -> some View { font(.zy(20, .semibold)).foregroundStyle(Color.ink) }
+    func h1() -> some View { font(.zy(33, .bold)).tracking(-0.6).foregroundStyle(Color.ink) }
+    func h2() -> some View { font(.zy(21, .bold)).tracking(-0.2).foregroundStyle(Color.ink) }
 }
 
 /// Presses answer at once by giving a little.
@@ -36,28 +36,44 @@ struct Press: ButtonStyle {
     }
 }
 
-struct MainButton: View {
-    let title: LocalizedStringKey, glyph: Glyph
-    var strong = true, bare = false       // bare: the sign alone, where there is no room for the word
-    let act: () -> Void
+/// How things move. Nothing in the app animates with numbers of its own.
+enum Move {
+    static let stage = Animation.spring(response: 0.42, dampingFraction: 0.9)       // the player, between the dock and the screen
+    static let step = Animation.spring(response: 0.34, dampingFraction: 0.88)       // a sleeve, a line, a row to its place
+    static let quick = Animation.easeOut(duration: 0.16)                            // on and off
 
-    var body: some View {
-        Button { if !Pinch.busy { act() } } label: {
-            HStack(spacing: 8) { GlyphView(glyph, 17); if !bare { Text(title).font(.zy(16, .semibold)).lineLimit(1).fixedSize() } }
-                .padding(.leading, 15).padding(.trailing, bare ? 15 : 19).frame(height: 46)
-                .foregroundStyle(strong ? Color.ground : Color.ink)
-                .background(strong ? Color.paper : Color.fill, in: .rect(cornerRadius: 9))
-        }.buttonStyle(Press()).accessibilityLabel(Text(title))
+    /// While a finger holds something, it goes where the finger is, and its speed is kept for the spring that follows.
+    static func held(_ change: () -> Void) {
+        var t = Transaction(animation: nil)
+        t.tracksVelocity = true
+        withTransaction(t, change)
+    }
+    static func still(_ change: () -> Void) {
+        var t = Transaction(animation: nil)
+        t.disablesAnimations = true
+        withTransaction(t, change)
     }
 }
 
+/// What the hand feels, one meaning each.
 enum Bump {
-    private static let soft = UIImpactFeedbackGenerator(style: .soft), tick = UISelectionFeedbackGenerator()
-    static func press() { soft.impactOccurred() }
-    static func step() { tick.selectionChanged() }
+    private static let soft = UIImpactFeedbackGenerator(style: .soft), light = UIImpactFeedbackGenerator(style: .light), firm = UIImpactFeedbackGenerator(style: .rigid), tick = UISelectionFeedbackGenerator()
+    static func press() { soft.impactOccurred() }                       // a button that does something to the music
+    static func step() { tick.selectionChanged() }                      // one more along a row of choices
+    static func land() { light.impactOccurred(intensity: 0.7) }         // something arrived where it belongs
+    static func wall() { firm.impactOccurred(intensity: 0.5) }          // no further
+    /// Two beats, the second softer.
+    static func love() {
+        light.impactOccurred(intensity: 0.9)
+        Task { try? await Task.sleep(for: .milliseconds(110)); soft.impactOccurred(intensity: 0.7) }
+    }
 }
 
 func clock(_ s: Double) -> String {
     let s = max(0, Int(s.rounded()))
     return "\(s / 60):" + String(format: "%02d", s % 60)
 }
+func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+func mix(_ a: CGRect, _ b: CGRect, _ t: CGFloat) -> CGRect { CGRect(x: mix(a.minX, b.minX, t), y: mix(a.minY, b.minY, t), width: mix(a.width, b.width, t), height: mix(a.height, b.height, t)) }
+/// 0 before a, 1 after b, straight between.
+func ramp(_ t: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat { min(1, max(0, (t - a) / (b - a))) }

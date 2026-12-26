@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The marks of the web page, drawn on the same 24-point grid with the same pen.
 enum Glyph {
-    case play, pause, next, prev, heart, heartFull, mix, find, day, shelf, no, words, list, down, more, out, person, grid1, grid3, grid5, grid9, back, talk, check, up
+    case play, pause, next, prev, heart, heartFull, mix, find, day, shelf, no, words, list, down, more, out, person, grid1, grid3, grid5, grid9, back, talk, check, up, loop, grip, minus, disc
 
     var isFilled: Bool { [.play, .pause, .next, .prev, .heartFull].contains(self) }
 
@@ -54,6 +54,14 @@ enum Glyph {
         case .grid9: squares(4, 1.6)
         case .talk: p.move(to: CGPoint(x: 6, y: 19.5)); p.addLine(to: CGPoint(x: 6, y: 16.6)); p.addCurve(to: CGPoint(x: 12, y: 4.8), control1: CGPoint(x: 1.6, y: 12), control2: CGPoint(x: 5, y: 4.8)); p.addCurve(to: CGPoint(x: 12, y: 18), control1: CGPoint(x: 22, y: 4.8), control2: CGPoint(x: 22, y: 18)); p.addQuadCurve(to: CGPoint(x: 6, y: 19.5), control: CGPoint(x: 8, y: 19.2))
         case .check: l([(5, 12.5), (10, 17.5), (19, 7)])
+        case .loop:
+            p.move(to: CGPoint(x: 5, y: 11)); p.addLine(to: CGPoint(x: 5, y: 9.5)); p.addQuadCurve(to: CGPoint(x: 8.5, y: 6), control: CGPoint(x: 5, y: 6)); p.addLine(to: CGPoint(x: 19, y: 6))
+            l([(16, 3), (19, 6), (16, 9)])
+            p.move(to: CGPoint(x: 19, y: 13)); p.addLine(to: CGPoint(x: 19, y: 14.5)); p.addQuadCurve(to: CGPoint(x: 15.5, y: 18), control: CGPoint(x: 19, y: 18)); p.addLine(to: CGPoint(x: 5, y: 18))
+            l([(8, 21), (5, 18), (8, 15)])
+        case .grip: l([(5, 9.5), (19, 9.5)]); l([(5, 14.5), (19, 14.5)])
+        case .minus: p.addEllipse(in: CGRect(x: 4, y: 4, width: 16, height: 16)); l([(8.5, 12), (15.5, 12)])
+        case .disc: p.addEllipse(in: CGRect(x: 4, y: 4, width: 16, height: 16)); p.addEllipse(in: CGRect(x: 10, y: 10, width: 4, height: 4))
         }
         return p
     }

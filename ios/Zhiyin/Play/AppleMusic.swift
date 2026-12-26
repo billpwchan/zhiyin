@@ -14,6 +14,60 @@ protocol Deck: AnyObject {
     func play()
     func pause()
     func stop()
+    func loop(_ on: Bool)
+}
+extension Deck { func loop(_ on: Bool) {} }
+
+/// The Music app's own player, for a phone where the one above stops when the app is left (Apple's page says it does, most
+/// phones go on). It can't be read or edited: a list that only grows is added to, any other change sets it anew.
+final class MusicAppDeck: Deck {
+    var changed: (() -> Void)?
+    private let player = MPMusicPlayerController.systemMusicPlayer
+    private var watching: [NSObjectProtocol] = []
+    private var held: [String] = [], gone = 0       // what it was given, and how many of ours came before that
+
+    init() {
+        player.beginGeneratingPlaybackNotifications()
+        watching = [.MPMusicPlayerControllerPlaybackStateDidChange, .MPMusicPlayerControllerNowPlayingItemDidChange].map {
+            NotificationCenter.default.addObserver(forName: $0, object: player, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.changed?() } }
+        }
+    }
+    var on: Bool { [.playing, .seekingForward, .seekingBackward].contains(player.playbackState) }
+    var at: Double {
+        get { let t = player.currentPlaybackTime; return t.isFinite ? max(0, t) : 0 }
+        set { player.currentPlaybackTime = newValue }
+    }
+    var song: (id: String, index: Int?, length: Double)? {
+        guard let x = player.nowPlayingItem else { return nil }
+        let i = held.firstIndex(of: x.playbackStoreID) ?? (player.indexOfNowPlayingItem == NSNotFound ? nil : player.indexOfNowPlayingItem)
+        return (x.playbackStoreID, i.map { $0 + gone }, x.playbackDuration)
+    }
+    func load(_ id: String) async throws {
+        held = [id]; gone = 0
+        player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: held))
+        try await player.prepareToPlay()
+        player.shuffleMode = .off; player.repeatMode = .none
+    }
+    func follow(_ i: Int, with ids: [String]) async throws -> [String] {
+        let k = min(max(0, i - gone), max(0, held.count - 1)), tail = Array(held.dropFirst(k + 1)), before = [String](repeating: "", count: gone)
+        if ids.starts(with: tail) {
+            let more = Array(ids.dropFirst(tail.count))
+            if !more.isEmpty { player.append(MPMusicPlayerStoreQueueDescriptor(storeIDs: more)); held += more }
+            return before + held
+        }
+        guard held.indices.contains(k) else { return before + held }
+        let was = on, t = at, q = MPMusicPlayerStoreQueueDescriptor(storeIDs: [held[k]] + ids), head = Array(held.prefix(k))
+        q.setStartTime(t, forItemWithStoreID: held[k])
+        player.setQueue(with: q)
+        try await player.prepareToPlay()
+        if was { player.play() }
+        gone += k; held = [held[k]] + ids
+        return before + head + held
+    }
+    func play() { player.play() }
+    func pause() { player.pause() }
+    func stop() { player.stop() }
+    func loop(_ on: Bool) { player.repeatMode = on ? .one : .none }
 }
 
 final class SystemDeck: Deck {
@@ -23,8 +77,6 @@ final class SystemDeck: Deck {
 
     init() {
         player.beginGeneratingPlaybackNotifications()
-        player.repeatMode = .none
-        player.shuffleMode = .off
         watching = [.MPMusicPlayerControllerPlaybackStateDidChange, .MPMusicPlayerControllerNowPlayingItemDidChange].map {
             NotificationCenter.default.addObserver(forName: $0, object: player, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.changed?() } }
         }
@@ -42,6 +94,7 @@ final class SystemDeck: Deck {
     func load(_ id: String) async throws {
         player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: [id]))
         try await player.prepareToPlay()
+        player.repeatMode = .none; player.shuffleMode = .off        // said before, some phones refuse to prepare at all
     }
     func follow(_ i: Int, with ids: [String]) async throws -> [String] {
         let q = try await player.perform(queueTransaction: { @Sendable q in   // the system runs this on a queue of its own
@@ -54,6 +107,7 @@ final class SystemDeck: Deck {
     func play() { player.play() }
     func pause() { player.pause() }
     func stop() { player.stop() }
+    func loop(_ on: Bool) { player.repeatMode = on ? .one : .none }
 }
 
 /// Whole songs from the listener's own Apple Music, with the screen off and on the lock screen. The next songs are handed
@@ -62,7 +116,11 @@ final class AppleMusic: Engine {
     struct Slot: Equatable { let id: String, v: String; var d = 0.0 }        // Apple's song, ours, and its length
 
     var tell: ((Event) -> Void)?
-    private let deck: any Deck
+    private var deck: any Deck
+    private let spare: () -> any Deck
+    private var left: (when: Date, place: Double)?      // it was sounding when the app was left
+    private var again = false                   // the same song again and again
+    private var song: Song?
     private let find: (Song, _ first: Bool) async -> Catalog.Answer
     private let door: () async -> Door
     private var order: [Slot] = []              // the system's queue, as far as we know
@@ -87,19 +145,39 @@ final class AppleMusic: Engine {
     var length: Double { ready ? deck.song?.length ?? 0 : 0 }
 
     /// The two questions it asks the world can be answered by a test instead.
-    init(deck: (any Deck)? = nil, find: ((Song, Bool) async -> Catalog.Answer)? = nil, door: (() async -> Door)? = nil) {
-        let deck = deck ?? SystemDeck()
+    init(deck: (any Deck)? = nil, spare: (() -> any Deck)? = nil, find: ((Song, Bool) async -> Catalog.Answer)? = nil, door: (() async -> Door)? = nil) {
+        let deck = deck ?? (UserDefaults.standard.bool(forKey: "deck.outside") ? MusicAppDeck() : SystemDeck())
         self.deck = deck
+        self.spare = spare ?? { MusicAppDeck() }
         self.find = find ?? { await Catalog.shared.find($0, first: $1) }
         self.door = door ?? { await AppleMusic.door() }
         deck.changed = { [weak self] in self?.look() }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.away() } }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.home() } }
     }
+
+    // MARK: with the app out of sight
+
+    func away() { left = ready && deck.on ? (wall(), deck.at) : nil }
+    /// The song stood still from the moment the app was left: on this phone that player doesn't go on. The Music app's does,
+    /// from now on, and the song goes on at once.
+    func home() {
+        guard let l = left, let s = song, !(deck is MusicAppDeck), ready, !deck.on, wall().timeIntervalSince(l.when) > 8, abs(deck.at - l.place) < 4,
+              deck.song?.index == nil || deck.song?.index == here else { left = nil; return }
+        left = nil
+        deck.changed = nil; deck.stop()
+        deck = spare()
+        deck.changed = { [weak self] in self?.look() }
+        UserDefaults.standard.set(true, forKey: "deck.outside")
+        start(s, at: l.place, next: ahead, play: true)
+    }
+    func loop(_ on: Bool) { again = on; if ready { deck.loop(on) } }
 
     func start(_ s: Song, at: Double, next: [Song], play: Bool) {
         turn += 1
         let n = turn
         ready = false; wanted = play; sounded = false; said = nil; place = at
-        ahead = next; order = []; here = 0; target = []; taken = nil
+        ahead = next; order = []; here = 0; target = []; taken = nil; song = s
         if deck.on { deck.pause() }             // the last song doesn't play on while this one is looked up
         if play { watch() }
         Task {
@@ -119,6 +197,7 @@ final class AppleMusic: Engine {
             guard n == turn else { return }
             order = [Slot(id: id, v: s.v, d: s.d)]; looked = wall()
             if place > 1 { deck.at = place }
+            if again { deck.loop(true) }
             ready = true
             if wanted { deck.play() }
             await line()
@@ -237,6 +316,7 @@ final class AppleMusic: Engine {
         if let song, let i = position(song), i != here {
             let past = i > here + 1 ? order[(here + 1) ..< i].map(\.v) : []
             here = i; place = deck.at
+            self.song = ahead.first { $0.v == order[i].v } ?? self.song
             tell?(.moved(order[i].v, past: past))
             guard ready else { return }
         }

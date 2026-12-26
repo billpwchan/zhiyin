@@ -56,15 +56,46 @@ final class Covers {
         return UIImage(cgImage: cg)
     }
 
-    /// The sleeve as light in the room: blurred once, small, and scaled up.
-    @concurrent nonisolated static func glow(_ i: UIImage) async -> UIImage? {
+    private var lights: [String: Light] = [:]
+    func light(_ template: String) async -> Light? {
+        if let l = lights[template] { return l }
+        guard let i = await image(template, 160), let l = await Light.from(i) else { return nil }
+        if lights.count > 60 { lights.removeAll() }
+        lights[template] = l
+        return l
+    }
+    func litAlready(_ template: String) -> Light? { lights[template] }
+}
+
+/// A sleeve as the light in the room: blurred once, small, and never so bright that white words on it can't be read.
+nonisolated struct Light: Sendable {
+    let image: UIImage, tint: Color
+
+    @concurrent static func from(_ i: UIImage) async -> Light? {
         guard let cg = i.cgImage else { return nil }
-        let ci = CIImage(cgImage: cg), k = 96 / ci.extent.width
+        let ci = CIImage(cgImage: cg), n = 64, k = CGFloat(n) / ci.extent.width
         let small = ci.transformed(by: CGAffineTransform(scaleX: k, y: k))
-        let blur = CIFilter.gaussianBlur(); blur.inputImage = small.clampedToExtent(); blur.radius = 17
-        let tone = CIFilter.colorControls(); tone.inputImage = blur.outputImage; tone.saturation = 1.35; tone.brightness = -0.06; tone.contrast = 0.92
-        guard let out = tone.outputImage?.cropped(to: small.extent), let made = CIContext().createCGImage(out, from: small.extent) else { return nil }
-        return UIImage(cgImage: made)
+        let tone = CIFilter.colorControls(); tone.inputImage = small.clampedToExtent(); tone.saturation = 1.5; tone.contrast = 1; tone.brightness = 0
+        let blur = CIFilter.gaussianBlur(); blur.inputImage = tone.outputImage; blur.radius = 9
+        let box = CGRect(x: 0, y: 0, width: n, height: n)
+        guard let made = blur.outputImage?.cropped(to: box), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        CIContext(options: [.workingColorSpace: NSNull()]).render(made, toBitmap: &px, rowBytes: n * 4, bounds: box, format: .RGBA8, colorSpace: nil)
+        // how bright it is where it is brightest, the way the eye measures
+        func lin(_ v: UInt8) -> Double { let c = Double(v) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        func srgb(_ v: Double) -> Double { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
+        var y: [Double] = [], sum = (0.0, 0.0, 0.0)
+        for q in stride(from: 0, to: px.count, by: 4) {
+            let r = lin(px[q]), g = lin(px[q + 1]), b = lin(px[q + 2])
+            y.append(0.2126 * r + 0.7152 * g + 0.0722 * b); sum = (sum.0 + r, sum.1 + g, sum.2 + b)
+        }
+        let top = y.sorted()[Int(Double(y.count) * 0.94)], dim = min(1, 0.082 / max(top, 0.001))
+        for q in stride(from: 0, to: px.count, by: 4) { for c in 0 ..< 3 { px[q + c] = UInt8(min(255, srgb(lin(px[q + c]) * dim) * 255)) } }
+        guard let give = CGDataProvider(data: Data(px) as CFData),
+              let out = CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: n * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: give, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        let m = Double(y.count)
+        return Light(image: UIImage(cgImage: out), tint: Color(red: srgb(sum.0 / m * dim), green: srgb(sum.1 / m * dim), blue: srgb(sum.2 / m * dim)))
     }
 }
 

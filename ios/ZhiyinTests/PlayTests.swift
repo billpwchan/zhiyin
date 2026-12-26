@@ -40,9 +40,13 @@ private final class Pretend: Deck {
     }
     private func songs(_ n: Int) -> [Song] { (0 ..< n).map { song("s\($0)") } }
 
+    private static var kept: AppleMusic?
+    private var engine: AppleMusic { get { Self.kept! } nonmutating set { Self.kept = newValue } }
+
     private final class Log { var all: [String] = []; var now = Date(timeIntervalSince1970: 1_800_000_000) }
-    private func player(_ deck: Pretend, find: ((Song, Bool) async -> Catalog.Answer)? = nil, door: AppleMusic.Door = .open, patience: Double = 25) -> (Player, Log) {
-        let e = AppleMusic(deck: deck, find: find, door: { door }), log = Log()
+    private func player(_ deck: Pretend, spare: Pretend? = nil, find: ((Song, Bool) async -> Catalog.Answer)? = nil, door: AppleMusic.Door = .open, patience: Double = 25) -> (Player, Log) {
+        let e = AppleMusic(deck: deck, spare: spare.map { s in { s } }, find: find, door: { door }), log = Log()
+        engine = e
         e.patience = patience; e.wall = { log.now }
         let was = UserDefaults.standard.string(forKey: "source")
         UserDefaults.standard.set("apple", forKey: "source")
@@ -242,5 +246,53 @@ private final class Pretend: Deck {
         p.next()
         #expect(!p.playing && !deck.on && p.current?.v == "s0")
         p.clear()
+    }
+
+    /// A phone on which Apple's player stands still once the app is left: the Music app's takes over, at the same song and place.
+    @Test func stoppedByLeavingItGoesOnInTheOtherPlayer() async {
+        let deck = Pretend(), other = Pretend(), (p, log) = player(deck, spare: other), was = UserDefaults.standard.object(forKey: "deck.outside")
+        defer { UserDefaults.standard.set(was, forKey: "deck.outside") }
+        p.play(songs(20), at: 2)
+        await settle { deck.queue.count > 10 }
+        deck.at = 61; engine.away()
+        deck.on = false; deck.at = 62; log.now += 600                // nobody was told
+        p.tick(); engine.home()
+        await settle { other.on && other.queue.count > 10 }
+        #expect(other.on && other.queue.first == "as2" && abs(other.at - 61) < 2 && deck.queue.isEmpty)
+        #expect(p.current?.v == "s2" && p.playing)
+        p.clear()
+    }
+
+    /// Paused by hand on the lock screen, later in the song: that is what they wanted.
+    @Test func pausedOnTheLockScreenItStaysPaused() async {
+        let deck = Pretend(), other = Pretend(), (p, log) = player(deck, spare: other)
+        p.play(songs(20))
+        await settle { deck.queue.count > 10 }
+        deck.at = 20; engine.away()
+        deck.on = false; deck.at = 95; log.now += 300
+        p.tick(); engine.home()
+        await settle()
+        #expect(!p.playing && other.loads.isEmpty && deck.queue.first == "as0")
+        p.clear()
+    }
+
+    @Test func anotherOrderKeepsTheSongsAndCanBeTakenBack() async {
+        let deck = Pretend(), (p, _) = player(deck), all = songs(30)
+        p.play(all, at: 4)
+        await settle { deck.queue.count > 10 }
+        let was = p.queue
+        p.shuffle()
+        #expect(p.current?.v == "s4" && p.queue != was && Set(p.queue) == Set(was) && Array(p.queue.prefix(5)) == Array(was.prefix(5)))
+        await settle { deck.queue.dropFirst().first == p.upcoming.first.map { "a" + $0.v } }
+        #expect(deck.queue.dropFirst().first == p.upcoming.first.map { "a" + $0.v })
+        p.notice?.undo?()
+        #expect(p.queue == was)
+        p.clear()
+    }
+
+    /// Handed to YouTube Music, going along the list calls nobody; a press on a song does.
+    @Test func aListForYouTubeMusicWaitsHere() async {
+        let u = await Handing.link(songs(3), at: 40, daily: "PL1")
+        #expect(u.absoluteString == "https://music.youtube.com/watch?v=s0&list=PL1&t=40s")
     }
 }

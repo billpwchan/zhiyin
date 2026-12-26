@@ -38,6 +38,17 @@ final class Shelf {
     private var reading: Server.Pass?           // for whom the library is being read right now
     private let file = URL.applicationSupportDirectory.appending(path: "home.json")
 
+    /// Today's page by itself, small enough to be read before the first frame is drawn.
+    private struct Front: Codable { let uid: String, date: String, today: [Song], kinds: [String: String], playlist: String? }
+    private let front = URL.applicationSupportDirectory.appending(path: "front.json")
+
+    init() {
+        guard let me = Server.shared.pass else { return }
+        guard let d = try? Data(contentsOf: front), let f = try? JSONDecoder().decode(Front.self, from: d), f.uid == me.uid else { return }
+        date = f.date; today = f.today; kinds = f.kinds; playlist = f.playlist
+        for s in f.today { songs[s.v] = s }
+    }
+
     // MARK: reading
 
     func open() async {
@@ -115,6 +126,10 @@ final class Shelf {
         save()
         for (v, w) in likes { place(v, w.on) }
         version += 1
+        if let me = Server.shared.pass, let d = try? JSONEncoder().encode(Front(uid: me.uid, date: date, today: today, kinds: kinds, playlist: playlist)) {
+            try? FileManager.default.createDirectory(at: front.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: front, options: .atomic)
+        }
     }
 
     func forget() {
@@ -123,6 +138,7 @@ final class Shelf {
         if let gone { Task { await Server.shared.end(gone) } }
         Player.shared.clear()
         try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: front)
         songs = [:]; mine = []; today = []; lanes = []; likes = [:]; hides = [:]; no = []; kinds = [:]; laneCount = [:]; date = ""; playlist = nil; byKey = [:]; waiting = [:]; fetched = .distantPast
         save()
         stage = .signedOut

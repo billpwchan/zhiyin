@@ -570,57 +570,6 @@
     }
    }
   },
-  "视频窗口要留在屏幕上，锁屏或离开知音就停": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "影片視窗要留在螢幕上，鎖屏或離開知音就停"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The video stays on screen; it stops when you lock the phone or leave Zhiyin"
-     }
-    }
-   }
-  },
-  "看看 Apple Music": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "看看 Apple Music"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "See Apple Music"
-     }
-    }
-   }
-  },
-  "去系统设置里允许": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "去系統設定裡允許"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Allow it in Settings"
-     }
-    }
-   }
-  },
   "账号": {
    "extractionState": "manual",
    "localizations": {
@@ -723,23 +672,6 @@
     }
    }
   },
-  "整首播放，锁屏也不停": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "整首播放，鎖屏也不停"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Whole songs, and they keep playing when the phone is locked"
-     }
-    }
-   }
-  },
   "这个 Apple 账号还没有订阅": {
    "extractionState": "manual",
    "localizations": {
@@ -770,23 +702,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Zhiyin isn’t allowed to use Apple Music yet"
-     }
-    }
-   }
-  },
-  "整首播放，锁屏也不停；需要订阅": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "整首播放，鎖屏也不停；需要訂閱"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Whole songs, also when the phone is locked. Needs a subscription"
      }
     }
    }
@@ -1177,23 +1092,6 @@
     }
    }
   },
-  "在 YouTube Music 里打开": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "在 YouTube Music 開啟"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Open in YouTube Music"
-     }
-    }
-   }
-  },
   "接下来": {
    "extractionState": "manual",
    "localizations": {
@@ -1207,23 +1105,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Up next"
-     }
-    }
-   }
-  },
-  "专辑：%@": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "專輯：%@"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Album: %@"
      }
     }
    }
@@ -1292,40 +1173,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Next"
-     }
-    }
-   }
-  },
-  "播放到": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "播放到"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Play songs with"
-     }
-    }
-   }
-  },
-  "分享这首": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "分享這首"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Share this song"
      }
     }
    }
@@ -1789,23 +1636,6 @@
     }
    }
   },
-  "「%@」": {
-   "extractionState": "manual",
-   "localizations": {
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "「%@」"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "“%@”"
-     }
-    }
-   }
-  },
   "歌手": {
    "extractionState": "manual",
    "localizations": {
@@ -1967,6 +1797,193 @@
      "stringUnit": {
       "state": "translated",
       "value": "New this year from artists you like"
+     }
+    }
+   }
+  },
+  "从这首起交给 YouTube Music": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "從這首起交給 YouTube Music"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hands the list to YouTube Music from this song on"
+     }
+    }
+   }
+  },
+  "单曲循环": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "單曲循環"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Repeat this song"
+     }
+    }
+   }
+  },
+  "去 YouTube Music 放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "到 YouTube Music 播放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play in YouTube Music"
+     }
+    }
+   }
+  },
+  "后面的换了个顺序": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "後面的換了個順序"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "New order for what comes next"
+     }
+    }
+   }
+  },
+  "在知音里开一个视频窗口。离开知音或锁屏就停": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在知音裡開一個影片視窗。離開知音或鎖屏就停"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "In a video window here. Stops when you lock the phone or leave Zhiyin"
+     }
+    }
+   }
+  },
+  "就在知音里放，锁屏不停": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "就在知音裡放，鎖屏不停"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Right here, and on with the phone locked"
+     }
+    }
+   }
+  },
+  "就在知音里放，锁屏不停，要有订阅": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "就在知音裡放，鎖屏不停，要有訂閱"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Right here, and on with the phone locked. Needs a subscription"
+     }
+    }
+   }
+  },
+  "知音排歌，它来放。锁屏不停，要有 Premium": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "知音排歌，它來放。鎖屏不停，要有 Premium"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Zhiyin makes the list, it plays on with the phone locked. Needs Premium"
+     }
+    }
+   }
+  },
+  "离开知音，YouTube 窗口就停": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "離開知音，YouTube 視窗就停"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The YouTube window stops when you leave"
+     }
+    }
+   }
+  },
+  "锁屏也放": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "鎖屏也放"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep playing"
+     }
+    }
+   }
+  },
+  "锁屏接着听": {
+   "extractionState": "manual",
+   "localizations": {
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "鎖屏接著聽"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Listen with phone locked"
      }
     }
    }

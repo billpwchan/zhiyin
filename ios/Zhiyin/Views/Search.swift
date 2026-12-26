@@ -56,7 +56,7 @@ struct SearchView: View {
                 if words.isEmpty { idle } else { results(words, own) }
             }.padding(.top, 74).padding(.bottom, 26)
         }
-        .aboveBar()
+        .aboveDock()
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately)
         .overlay(alignment: .top) { field }
         .bare()
@@ -89,9 +89,9 @@ struct SearchView: View {
         if !asks.all.isEmpty {
             Text("你说过的").h2().padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
             ForEach(asks.all.prefix(4)) { a in
-                Button { way.open(.asked(a)) } label: {
-                    HStack(spacing: 12) {
-                        Mosaic(songs: a.songs)
+                Button { way.open(.asked(a), grown: true) } label: {
+                    HStack(spacing: 13) {
+                        Mosaic(songs: a.songs, side: 50).grows(.asked(a), corner: 4)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(a.name).font(.zy(16)).foregroundStyle(Color.ink).lineLimit(1)
                             if a.q != a.name { Text(a.q).font(.zy(13.5)).foregroundStyle(Color.ink2).lineLimit(1) }
@@ -104,14 +104,14 @@ struct SearchView: View {
         let top = shelf.mine.filter { $0.plays > 0 }.sorted { $0.plays > $1.plays }.prefix(12)
         if !top.isEmpty {
             Text("你放得最多的").h2().padding(.horizontal, 20).padding(.top, asks.all.isEmpty ? 14 : 34).padding(.bottom, 4)
-            SongList(songs: Array(top), src: "find")
+            SongList(songs: Array(top), mine: true, src: "find")
         }
     }
 
     @ViewBuilder private func results(_ words: String, _ own: [Song]) -> some View {
         if !own.isEmpty {
             Text("你的").h2().padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
-            SongList(songs: Array(own.prefix(8)), all: own, src: "find")
+            SongList(songs: Array(own.prefix(8)), mine: true, all: own, src: "find")
         }
         if words.count > 3, own.count < 4 {
             if asks.asking == words { Making(q: words).padding(.top, 14) } else {
@@ -141,7 +141,7 @@ struct SearchView: View {
 
 struct Mosaic: View {
     let songs: [Song]
-    var side: CGFloat = 48
+    var side: CGFloat = 48, corner: CGFloat = 4
     var body: some View {
         let four = Array(songs.prefix(4)), half = side / 2
         VStack(spacing: 0) {
@@ -149,7 +149,7 @@ struct Mosaic: View {
                 let i = r * 2 + c
                 if four.indices.contains(i) { Cover(four[i], half, corner: 0) } else { Color.fill.frame(width: half, height: half) }
             } } }
-        }.clipShape(.rect(cornerRadius: 4))
+        }.clipShape(.rect(cornerRadius: corner))
     }
 }
 
@@ -168,15 +168,21 @@ struct Making: View {
 
 struct AskedView: View {
     let made: Asked
+    @Environment(\.plan) private var plan
     var body: some View {
-        let songs = Shelf.shared.meet(made.songs)
-        Page(pushed: true) {
+        let songs = Shelf.shared.meet(made.songs), side = min(plan.size.width - 150, plan.size.height * 0.3)
+        Page(name: made.name, pushed: true, cover: songs.first?.c ?? "", tall: plan.safe.top + side + 110, songs: songs, src: "ask") {
             VStack(alignment: .leading, spacing: 0) {
-                Text(made.name).h1()
-                Text(made.q).font(.zy(15)).foregroundStyle(Color.ink2).padding(.top, 6)
-                MainButton(title: "播放", glyph: .play) { Player.shared.play(songs, src: "ask") }.padding(.top, 18).padding(.bottom, 14)
+                Mosaic(songs: songs, side: side, corner: 8).shadow(color: .black.opacity(0.45), radius: 26, y: 14).frame(maxWidth: .infinity).padding(.top, plan.safe.top + 26).padding(.bottom, 26)
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(made.name).font(.zy(29, .bold)).tracking(-0.5).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                        if made.q != made.name { Text(made.q).font(.zy(15)).foregroundStyle(Color.ink2).lineLimit(2) }
+                    }
+                    Spacer(minLength: 0)
+                    PlayDisc(songs: songs, src: "ask", side: 60)
+                }
             }.padding(.horizontal, 20)
-            SongList(songs: songs, src: "ask")
-        }
+        } content: { SongList(songs: songs, src: "ask").padding(.top, 14) }
     }
 }

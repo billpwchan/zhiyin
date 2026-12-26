@@ -32,12 +32,12 @@ struct MusicView: View {
                     .scrollTargetLayout().padding(.bottom, 26)
                     .scaleEffect(give, anchor: .top)
                 }
-                .aboveBar()
+                .aboveDock()
                 .scrollIndicators(.hidden)
                 .scrollPosition(id: $seen, anchor: .top)
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 8 } action: { under = $1 }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 46 } action: { under = $1 }
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 330 } action: { deep = $1 }
-                .overlay(alignment: .top) { Fade(on: under) }
+                .overlay(alignment: .top) { TopLine(name: String(localized: "我的音乐"), pushed: false, shown: under, songs: flat) }
                 .overlay(alignment: .trailing) {
                     if order == .time, years.count > 2 { Years(years: years, here: year) { y in jump(y, to) }.opacity(deep ? 1 : 0).allowsHitTesting(deep).animation(.easeOut(duration: 0.2), value: deep) }
                 }
@@ -53,40 +53,44 @@ struct MusicView: View {
 
     @ViewBuilder private var head: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("我的音乐").h1()
-                Text("\(flat.count) 首").font(.zy(15)).monospacedDigit().foregroundStyle(Color.ink3)
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("我的音乐").h1().accessibilityAddTraits(.isHeader)
+                    Text("\(flat.count) 首").font(.zy(14.5)).monospacedDigit().foregroundStyle(Color.ink2).contentTransition(.numericText()).animation(Move.quick, value: flat.count)
+                }
+                Spacer(minLength: 0)
+                Button { Bump.press(); Player.shared.play(Mix.ordered(flat), src: "station") } label: { GlyphView(.mix, 23, pen: 2).foregroundStyle(Color.ink).frame(width: 48, height: 48).background(Color.fill, in: .circle) }
+                    .buttonStyle(Press(scale: 0.9)).disabled(flat.isEmpty).accessibilityLabel(Text("随机"))
+                PlayDisc(songs: flat, side: 60)
             }.padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) { ForEach(shelf.lanes) { KindTile(lane: $0) } }.padding(.horizontal, 20)
-            }.padding(.top, 18)
-            ViewThatFits(in: .horizontal) { controls(false); controls(true) }.padding(.horizontal, 20).padding(.top, 24)
+                HStack(alignment: .top, spacing: 14) { ForEach(shelf.lanes) { KindTile(lane: $0) } }.padding(.horizontal, 20)
+            }.padding(.top, 22)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(Self.tongues, id: \.0) { k, name in
                         Button { Bump.step(); tongue = k } label: {
-                            Text(name).font(.zy(14.5)).foregroundStyle(tongue == k ? Color.ink : Color.ink2).padding(.horizontal, 13).frame(height: 36)
-                                .background(tongue == k ? Color.fill : .clear, in: .rect(cornerRadius: 8))
+                            Text(name).font(.zy(15, tongue == k ? .semibold : .regular)).foregroundStyle(tongue == k ? Color.ground : Color.ink2).padding(.horizontal, 14).frame(height: 36)
+                                .background(Color.paper.opacity(tongue == k ? 1 : 0), in: .capsule).frame(height: 44).animation(Move.quick, value: tongue)
                         }.buttonStyle(Press())
                     }
                 }.padding(.horizontal, 14)
-            }.padding(.top, 12)
+            }.padding(.top, 22)
+            controls.padding(.horizontal, 20).padding(.top, 2)
             if flat.isEmpty, shelf.stage == .ready { Text("这里还没有歌").font(.zy(16)).foregroundStyle(Color.ink2).padding(20) }
         }
     }
 
-    private func controls(_ tight: Bool) -> some View {
+    private var controls: some View {
         HStack(spacing: 10) {
-            MainButton(title: "播放", glyph: .play) { Player.shared.play(flat, src: "station") }
-            MainButton(title: "随机", glyph: .mix, strong: false, bare: tight) { Player.shared.play(Mix.ordered(flat), src: "station") }
-            Spacer(minLength: 0)
             Menu {
                 Picker("排序", selection: $order) { Text("按时间").tag(Order.time); Text("按歌手").tag(Order.artist); Text("常听").tag(Order.plays) }
             } label: {
-                HStack(spacing: 3) { Text(order == .time ? "按时间" : order == .artist ? "按歌手" : "常听").font(.zy(15)).lineLimit(1).fixedSize(); GlyphView(.down, 14, pen: 2.2) }.foregroundStyle(Color.ink2).frame(height: 44)
+                HStack(spacing: 5) { Text(order == .time ? "按时间" : order == .artist ? "按歌手" : "常听").font(.zy(15.5, .medium)).lineLimit(1).fixedSize(); GlyphView(.down, 14, pen: 2.4) }.foregroundStyle(Color.ink).frame(height: 44).contentShape(.rect)
             }
-            Button { step(density == 3 ? -3 : 1) } label: { GlyphView(Self.glyphs[density], 22).foregroundStyle(Color.ink2).frame(width: 40, height: 44).contentShape(.rect) }
-                .buttonStyle(Press()).padding(.trailing, -8).accessibilityLabel(Text("一行放几首"))
+            Spacer(minLength: 0)
+            Button { step(density == 3 ? -3 : 1) } label: { GlyphView(Self.glyphs[density], 22).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(Press(scale: 0.86)).padding(.trailing, -10).accessibilityLabel(Text("一行放几首"))
         }
     }
 
@@ -103,7 +107,7 @@ struct MusicView: View {
                 }.padding(.top, density == 3 ? 14 : 28).padding(.bottom, density == 3 ? 6 : 11)
             } else { Color.clear.frame(height: 18) }
             if density == 0 {
-                ForEach(g.songs) { s in SongRow(song: s) { play(s) } }.padding(.trailing, order == .time ? 34 : 20)      // the years need their column
+                ForEach(g.songs) { s in SongRow(song: s, mine: true) { play(s) } }.padding(.trailing, order == .time ? 40 : 20)      // the years need their column
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: gap, alignment: .top), count: n), alignment: .leading, spacing: density == 1 ? 16 : gap) {
                     ForEach(g.songs) { s in SongCard(song: s, side: side, titled: density == 1) { play(s) } }
@@ -184,33 +188,45 @@ struct KindTile: View {
     let lane: Lane
     @Environment(Way.self) private var way
     var body: some View {
-        let own = Shelf.shared.own(in: lane.k)
-        let face = own.filter { $0.lanes.first == lane.k && $0.isTrack }.max { $0.plays < $1.plays } ?? own.first
-        Button { way.open(.kind(lane)) } label: {
+        Button { way.open(.kind(lane), grown: true) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Cover(face?.c ?? "", 104)
-                Text(lane.n).font(.zy(14)).foregroundStyle(Color.ink).lineLimit(1).padding(.top, 7)
-                Text("\(Shelf.shared.laneCount[lane.k] ?? 0) 首").font(.zy(12.5)).monospacedDigit().foregroundStyle(Color.ink3)
-            }.frame(width: 104, alignment: .leading)
+                Cover(Self.face(lane)?.c ?? "", 118, corner: 6).grows(.kind(lane), corner: 6)
+                Text(lane.n).font(.zy(14.5, .medium)).foregroundStyle(Color.ink).lineLimit(1).padding(.top, 8)
+                Text("\(Shelf.shared.laneCount[lane.k] ?? 0) 首").font(.zy(13)).monospacedDigit().foregroundStyle(Color.ink2).padding(.top, 1)
+            }.frame(width: 118, alignment: .leading)
         }.buttonStyle(Press())
+    }
+    static func face(_ l: Lane) -> Song? {
+        let own = Shelf.shared.own(in: l.k)
+        return own.filter { $0.lanes.first == l.k && $0.isTrack }.max { $0.plays < $1.plays } ?? own.first
     }
 }
 
-/// The years down the side; a finger run along them turns the pages.
+/// The years down the side; a finger run along them turns the pages, and the year stands large beside it.
 struct Years: View {
     let years: [String], here: String
     let go: (String) -> Void
     @State private var held: String?
+    private static let line: CGFloat = 27
     var body: some View {
         VStack(spacing: 0) {
             ForEach(years, id: \.self) { y in
-                Text(held == nil ? "’" + y.suffix(2) : String(y)).font(.system(size: 11, weight: y == (held ?? here) ? .semibold : .regular)).monospacedDigit()
-                    .foregroundStyle(y == (held ?? here) ? Color.ink : Color.ink3).frame(width: 34, height: 26)
+                let on = y == (held ?? here)
+                Text("’" + y.suffix(2)).font(.system(size: 12, weight: on ? .bold : .medium)).monospacedDigit()
+                    .foregroundStyle(on ? Color.ink : Color.ink3).scaleEffect(on && held != nil ? 1.35 : 1).frame(width: 40, height: Self.line)
             }
         }
         .contentShape(.rect)
+        .overlay(alignment: .topTrailing) {
+            if let h = held, let i = years.firstIndex(of: h) {
+                Text(verbatim: h).font(.zy(34, .bold)).monospacedDigit().foregroundStyle(Color.ink).padding(.horizontal, 20).frame(height: 62).fixedSize()
+                    .background(Color(white: 0.16), in: .rect(cornerRadius: 16)).shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+                    .offset(x: -52, y: CGFloat(i) * Self.line + Self.line / 2 - 31).transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing))).allowsHitTesting(false)
+            }
+        }
+        .animation(Move.quick, value: held)
         .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-            let y = years[min(years.count - 1, max(0, Int(g.location.y / 26)))]
+            let y = years[min(years.count - 1, max(0, Int(g.location.y / Self.line)))]
             if y != held { held = y; Bump.step(); go(y) }
         }.onEnded { _ in held = nil })
         .accessibilityElement().accessibilityLabel(Text("年份")).accessibilityValue(here)
@@ -224,20 +240,29 @@ struct Years: View {
 
 struct KindView: View {
     let lane: Lane
+    @Environment(\.plan) private var plan
+    @State private var mixed: [Song] = []
     var body: some View {
-        let shelf = Shelf.shared, own = shelf.own(in: lane.k), new = firsts(shelf.fresh(in: lane.k))
-        Page(pushed: true) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(lane.n).h1()
-                Text(lane.w).font(.zy(15)).foregroundStyle(Color.ink2).padding(.top, 6)
-                MainButton(title: "播放", glyph: .play) { Player.shared.play(Mix.kind(own, new), src: "station") }.padding(.top, 18)
-            }.padding(.horizontal, 20)
+        let shelf = Shelf.shared, own = shelf.own(in: lane.k), new = firsts(shelf.fresh(in: lane.k)), tall = min(plan.size.width, plan.size.height * 0.48), face = KindTile.face(lane)
+        Page(name: lane.n, pushed: true, cover: face?.c ?? "", tall: tall, songs: mixed) {
+            Poster(cover: face?.c ?? "", tall: tall) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(lane.n).font(.zy(40, .bold)).tracking(-0.8).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                        Text(lane.w).font(.zy(14.5)).lineSpacing(2).foregroundStyle(.white.opacity(0.76)).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    PlayDisc(songs: mixed, side: 60)
+                }
+            }
+        } content: {
             if !new.isEmpty {
-                Shelve(title: "你还没听过的") { ForEach(new) { s in SongCard(song: s, side: 136) { Player.shared.play(new, at: new.firstIndex(of: s) ?? 0) } } }
+                Shelve(title: "你还没听过的") { ForEach(new) { s in SongCard(song: s, side: 148) { Player.shared.play(new, at: new.firstIndex(of: s) ?? 0) } } }.padding(.top, -10)
             }
             Text("你的 \(own.count) 首").h2().padding(.horizontal, 20).padding(.top, 38).padding(.bottom, 6)
-            SongList(songs: own)
+            SongList(songs: own, mine: true)
         }
+        .onAppear { if mixed.isEmpty { mixed = Mix.kind(own, new) } }
     }
     private func firsts(_ s: [Song]) -> [Song] { var seen = Set<String>(); return Array(s.filter { seen.insert($0.artist).inserted }.prefix(14)) }
 }
