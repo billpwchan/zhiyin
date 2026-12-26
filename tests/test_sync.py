@@ -1,3 +1,4 @@
+import contextlib
 import time
 import pytest
 
@@ -29,10 +30,12 @@ def test_a_link_stops_opening_an_account_tied_to_google(monkeypatch):
     tok = accounts.invite("Ming")
     uid = accounts.redeem(tok)
     req = Request({"type": "http", "headers": []})
-    assert "set-cookie" in server.invite_link(tok, req).headers          # first visit: signed in by the link
+    assert "set-cookie" not in server.invite_link(tok, req).headers      # opening it only shows whose it is
+    assert "set-cookie" in server.invite_open(tok, req).headers          # pressing the button signs in
     accounts.link_google(uid, "sub-1", "ming@example.com", "Ming")
     r = server.invite_link(tok, req)
     assert "set-cookie" not in r.headers and r.headers["location"] == "/auth/google/start?mode=login"
+    assert "set-cookie" not in server.invite_open(tok, req).headers
 
 
 def test_only_a_video_id_names_a_lyrics_file():
@@ -176,7 +179,7 @@ def test_someone_not_signed_in_hears_the_sample_in_their_language_and_changes_no
     monkeypatch.setattr(server, "SAMPLE_FETCHES", {**server.SAMPLE_FETCHES, "more": (2, 3)})
     monkeypatch.setattr(server, "_rates", {})
     assert [c.get("/api/more?vid=hp0KiJs0S5g").status_code for _ in range(3)] == [200, 200, 429]
-    assert [server._sample_may_fetch("/api/more", {}, ip) for ip in ("2.2.2.2", "2.2.2.2")] == [True, False]
+    assert [server._may_fetch(server._fetches("/api/more", {}), ip) for ip in ("2.2.2.2", "2.2.2.2")] == [True, False]
 
 
 def _join(c, monkeypatch, who, mode="join", scope=None, start=None):
@@ -1025,3 +1028,188 @@ def test_claude_names_the_sections_and_the_line_once_and_its_indices_are_checked
     assert got["by"] == "AI" and got["sec"] == [[10.0, 20.0, "chorus"], [30.0, 35.0, "bridge"]] and got["heart"] == [35.0]
     assert "5\t25.0\tthe sixth line" in calls[0]
     assert not lyrics.stage_later("stage000001") and len(calls) == 1
+
+
+# ---------- what an outside check of the open door found (2026-12-26) ----------
+
+def _likes(n, src, at=0):
+    return [{"rank": i, "vid": f"{src}{i:07d}xx", "mv": None, "ll": f"{src}{i:07d}xx", "type": "ATV", "title": f"{src} song {i}", "artists": [{"name": f"{src} singer {i}", "id": None}],
+             "album": None, "dur": 200, "liked_est": "2025-01-01", "source": {"g": "google", "n": "163", "h": "here"}[src], "long": False,
+             **({"ne": i + 1} if src == "n" else {})} for i in range(at, at + n)]
+
+
+def _app_got(n, bad=()):
+    return {"key": "163:9", "owner": 1, "user": None, "total": n, "via": None, "tracks": [
+        {"rank": i, "vid": f"n{i + 1}", "ll": None, "title": f"n song {i}", "artists": [{"name": f"n singer {i}"}], "album": None, "dur": 200, "liked_est": "2025-02-01",
+         "source": "163", "long": False, "pic": "", "year": 2020, "pop": 50, "ne": i + 1, "ne_ar": []} for i in range(n)]}
+
+
+def test_a_list_cut_off_halfway_costs_none_of_the_likes_that_were_there(monkeypatch):
+    from zhiyin import accounts, library
+    monkeypatch.setattr(library.netease, "ranking", lambda owner: {})
+    monkeypatch.setattr(library, "_aliases", lambda t, n: [])
+    with store.as_user(accounts.create("half")):
+        store.write_json(store.LIBRARY, {"tracks": _likes(60, "g") + [{**t, "source": "snapshot"} for t in _likes(5, "h", 900)], "google_since": 1.0})
+
+        def match(t):
+            if t["ne"] > 40:
+                raise RuntimeError("the server was restarted")
+            return {"vid": f"m{t['ne']:09d}x", "type": "ATV", "title": t["title"], "artists": t["artists"], "dur": 200}
+        monkeypatch.setattr(library, "match_app", match)
+        with pytest.raises(RuntimeError):
+            library.sync_from_app("https://music.163.com/playlist?id=9", log=lambda *a, **k: None, got=_app_got(90))
+        assert sum(t["source"] == "google" for t in library.load()) == 60 and any(t["source"] == "163" for t in library.load())   # playable meanwhile
+        assert {t["source"] for t in library._whole()["tracks"]} == {"google", "snapshot"}
+        # one song nobody answers for doesn't stop the rest
+        monkeypatch.setattr(library, "match_app", lambda t: match({**t, "ne": 41 if t["ne"] == 7 else min(t["ne"], 40)}) and {
+            "vid": f"m{t['ne']:09d}x", "type": "ATV", "title": t["title"], "artists": t["artists"], "dur": 200})
+        r = library.sync_from_app("https://music.163.com/playlist?id=9", log=lambda *a, **k: None, got=_app_got(50))
+        by = [t["source"] for t in library.load()]
+        assert (by.count("google"), by.count("snapshot"), by.count("163"), r["unmatched"]) == (60, 5, 49, 1)
+        assert not any(t.get("half") for t in library.load())
+
+
+def test_leaving_one_place_leaves_the_likes_of_the_others(monkeypatch):
+    from zhiyin import accounts, google, library
+    with store.as_user(accounts.create("two")):
+        store.write_json(store.LIBRARY, {"tracks": _likes(30, "g") + _likes(30, "n"), "google_since": time.time(), "source": "163",
+                                         "netease": {"key": "163:9", "user": 5}, "unmatched": [{"ne": 1}]})
+        assert library.app_page()
+        assert library.drop("163") == 30
+        lib = store.read_json(store.LIBRARY)
+        assert library.app_page() is None and "unmatched" not in lib and len(lib["tracks"]) == 30   # its profile isn't read any more
+        # YouTube's older likes, which had been kept under NetEase's name, are found again
+        items = [{"vid": f"g{i:07d}xx", "at": "2020-01-01T00:00:00Z", "title": f"g song {i}", "channel": "c"} for i in range(60)]
+        monkeypatch.setattr(google, "likes", lambda uid, log=None: items)
+        monkeypatch.setattr(google, "videos", lambda uid, vids: {v: {"cat": google.MUSIC_CATEGORY, "dur": 200, "title": v, "channel": "c"} for v in vids})
+        monkeypatch.setattr(library, "_from_like", lambda it, v: {**_likes(1, "g")[0], "vid": it["vid"], "ll": it["vid"], "title": it["title"], "artists": [{"name": it["vid"], "id": None}]})
+        library.sync_from_google(log=lambda *a, **k: None)
+        assert len(library.load()) == 60 and "google_all" not in store.read_json(store.LIBRARY)
+        # and once nothing of YouTube's is left, nothing says there is
+        library.drop("google")
+        assert "google_since" not in store.read_json(store.LIBRARY) and not server._from_youtube(store.uid())
+        store.write_json(store.LIBRARY, {"tracks": _likes(3, "h"), "google_since": 1.0})
+        library.drop("google")
+        assert not server._from_youtube(store.uid()) and len(library.load()) == 3
+
+
+def test_a_heart_taken_back_is_gone_for_good():
+    from fastapi.testclient import TestClient
+    from zhiyin import accounts, library, ytm
+    uid = accounts.create("undo")
+    with store.as_user(uid):
+        ytm._cached("track", ytm._in("heartheart1"), ytm.DAY, lambda: {"vid": "heartheart1", "title": "T", "artists": [{"name": "A", "id": "UCa"}], "type": "ATV", "dur": 200})
+        server.feedback(server.Feedback(vid="heartheart1", action="like", title="T", artist="A"))
+        library.adopt()
+        assert [t["vid"] for t in library.load()] == ["heartheart1"]
+        server.feedback(server.Feedback(vid="heartheart1", action="undo"))
+        assert library.load() == [] and library.adopt() == 0
+    c = TestClient(server.app)
+    for bad in ({"artist_id": '"><img src=x onerror=alert(1)>'}, {"action": "x"}, {"scope": "all"}, {"lane": "x" * 200}):
+        assert c.post("/api/feedback", json={"vid": "a", "action": "like", **bad}).status_code == 422
+
+
+def test_what_youtube_said_is_gone_everywhere_after_the_deadline():
+    from zhiyin import accounts
+    uid = accounts.create("gone")
+    with store.as_user(uid):
+        store.write_json(store.LIBRARY, {"tracks": _likes(3, "g"), "google_since": 1.0})
+        store.write_json(store.DAILY, {"days": [{"date": "2026-12-26", "songs": [{"vid": "g0000001xx", "title": "secret", "artist": "a", "kind": "mine"}]}]})
+        store.kv_set(f"unliked:{uid}:g0000002xx", _likes(1, "g")[0])
+    server._forget_youtube(uid)
+    left = "".join(p.read_text() for p in (store.USERS / uid).rglob("*.json"))
+    assert "secret" not in left and "g song" not in left and store.kv_get(f"unliked:{uid}:g0000002xx") is None
+
+
+def test_a_link_to_an_account_says_whose_it_is_and_waits_for_a_press(open_door):
+    from fastapi.testclient import TestClient
+    from zhiyin import accounts
+    theirs = accounts.create("")
+    with store.as_user(theirs):
+        store.write_json(store.LIBRARY, {"tracks": _likes(3, "h")})
+    link = f"/i/{accounts.invite('', theirs)}"
+    c = TestClient(server.app, follow_redirects=False, headers={"accept-language": "zh-CN"})
+    r = c.get(link + "?go=1")
+    assert r.status_code == 200 and "set-cookie" not in r.headers and '"n": 3' in r.text
+    for h in ({"sec-fetch-site": "cross-site"}, {"origin": "https://evil.example"}, {"origin": "null"}):
+        assert c.post(link, headers=h).status_code == 403
+    r = c.post(link, headers={"sec-fetch-site": "same-origin"})
+    assert r.status_code == 303 and accounts.session_uid(r.cookies.get(accounts.COOKIE)) == theirs
+    # tied to Google from this browser: the other ones, and the link, stop opening it
+    here, there = accounts.new_session(theirs), accounts.new_session(theirs)
+    accounts.only_here(theirs, here)
+    assert accounts.session_uid(here) == theirs and accounts.session_uid(there) is None and accounts.redeem(link[3:]) is None
+
+
+def test_hearts_given_before_signing_in_come_along_to_the_account_they_had():
+    from zhiyin import accounts
+    old, new = accounts.create("old"), accounts.create("")
+    con = store.db()
+    for u, v in ((old, "bothbothbo1"), (new, "bothbothbo1"), (new, "newnewnewn1")):
+        con.execute("insert into feedback(vid, action, scope, title, artist, ts, uid) values (?, 'like', 'song', 't', 'a', ?, ?)", (v, time.time(), u))
+    con.commit()
+    assert server._carry(new, old) and accounts.get(new) is None
+    assert sorted(r[0] for r in con.execute("select vid from feedback where uid=?", (old,))) == ["bothbothbo1", "newnewnewn1"]
+    full = accounts.create("")
+    with store.as_user(full):
+        store.write_json(store.PROFILE, {"lanes": []})
+    assert not server._carry(full, old) and accounts.get(full)   # it has stations of its own: nothing is decided for them
+
+
+def test_accounts_made_in_a_row_from_one_address_leave_the_others_their_turn(monkeypatch):
+    from zhiyin import accounts, llm
+    monkeypatch.setattr(server, "_line", [])
+    monkeypatch.setattr(server, "_made_at", {f"bot{i}": "6.6.6.6" for i in range(5)} | {"real1": "7.7.7.7"})
+    monkeypatch.setattr(server, "HEAVY_AT_ONCE", 2)
+    monkeypatch.setattr(server._line_cv, "wait", lambda *a: (_ for _ in ()).throw(InterruptedError()))
+    names = {}
+    for u in ("bot0", "bot1", "bot2", "bot3", "real1"):
+        names[u] = j = {"uid": u}
+        with store.as_user(u), contextlib.suppress(InterruptedError):
+            server._take_turn(j, lambda *a, **k: None)
+    assert [x["uid"] for x in server._line] == ["bot0", "bot1", "real1", "bot2", "bot3"]
+    # and together they may spend only part of what a day has for first setups
+    monkeypatch.setattr(llm, "source", lambda uid=None: "key")
+    uids = [accounts.create("") for _ in range(3)]
+    con, day = store.db(), llm.POOL_USD * llm.FIRST_DAY
+    con.execute("delete from usage where source='key:first'")
+    con.execute("insert into usage(day, uid, source, usd) values (date('now', 'localtime'), ?, 'key:first', ?)", (uids[0], day * llm.FIRST_ADDRESS))
+    con.commit()
+    assert not llm.first_room(uids[1], [uids[0], uids[1]]) and llm.first_room(uids[2])
+    con.execute("insert into usage(day, uid, source, usd) values (date('now', 'localtime'), ?, 'key:first', ?)", (uids[2], day))
+    con.commit()
+    assert not llm.first_room(accounts.create("")) and llm.first_room(store.OWNER)
+    con.execute("delete from usage where source='key:first'")
+    con.commit()
+
+
+def test_many_lookups_at_once_wait_for_each_other_and_not_for_a_thread():
+    import asyncio
+    now, most = [0], [0]
+
+    async def one():
+        async with server._in_turn(("somebody", 4), ("6.6.6.6", 12)):
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            await asyncio.sleep(.002)
+            now[0] -= 1
+
+    async def all_():
+        await asyncio.gather(*(one() for _ in range(40)))
+    asyncio.run(all_())
+    assert most[0] == 4 and now[0] == 0 and not len(server._turns)
+
+
+def test_one_picture_is_kept_once_and_old_ones_make_room(monkeypatch, tmp_path):
+    import os
+    from zhiyin import ytm
+    monkeypatch.setattr(store, "CACHE", tmp_path)
+    monkeypatch.setattr(ytm, "_fetch_cover", lambda u, follow=True: b"x" * 1000)
+    a = "https://i.ytimg.com/vi/abc/hq720.jpg"
+    assert len({ytm.cover_file(f"{a}?vf={i}") for i in range(5)}) == 1
+    assert ytm.cover_file(f"{a}?sqp=q&rs=r") != ytm.cover_file(a) and ytm.cover_cached(f"{a}#z")
+    for i in range(20):
+        f = ytm.cover_file(f"https://i.ytimg.com/vi/{i}/hq720.jpg")
+        os.utime(f, (i, i))
+    monkeypatch.setattr(ytm, "IMG_BYTES", 10_000)
+    assert ytm.sweep_covers() == 14 and ytm.cover_cached(a) and not ytm.cover_cached("https://i.ytimg.com/vi/3/hq720.jpg")

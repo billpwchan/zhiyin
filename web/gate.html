@@ -29,9 +29,10 @@ const back = encodeURIComponent(location.pathname + location.search);
 const langs = `<nav class="gate-langs" aria-label="${t('语言')}">${Object.entries(LANGS).map(([k, v]) => k === LANG ? `<span aria-current="true" lang="${k}">${v}</span>` : `<a href="/lang?to=${k}&back=${back}" lang="${k}">${v}</a>`).join('')}</nav>`;
 if (G.mode === 'switch') {
   el.innerHTML = `${MARK}
-    <h1>${t('这个链接是给{name}的', { name: esc(G.name) })}</h1>
-    <p>${t('这个浏览器现在登录的是{me}。换成{name}之后，这里会显示{name}的电台。', { me: esc(G.me || t('另一位听众')), name: esc(G.name) })}</p>
-    <div class="gate-acts"><a class="btn" href="/i/${encodeURIComponent(G.token)}?go=1">${t('以{name}的身份进入', { name: esc(G.name) })}</a><a class="tb" href="/">${t('保持现在的账号')}</a></div>${langs}`;
+    <h1>${G.n ? t('登录一个已有的账号') : G.name ? t('这个链接是给{name}的', { name: esc(G.name) }) : t('这个链接会打开一个新账号')}</h1>
+    <p>${G.n ? `${G.name ? t('{name}的账号，里面有 {n} 首喜欢的歌。', { name: esc(G.name), n: G.n }) : t('里面有 {n} 首喜欢的歌。', { n: G.n })}${LANG === 'en' ? ' ' : ''}${t('链接不是你自己做的，就不要登录。')}` : t('每天一张歌单，从你喜欢过的歌里来。')}</p>
+    ${G.here ? `<p>${G.me ? t('这个浏览器现在登录的是{me}。', { me: esc(G.me) }) : t('这个浏览器已经登录了一个账号。')}${G.only ? `${LANG === 'en' ? ' ' : ''}${t('它没有连 Google，换走以后只能用登录链接回来。')}` : ''}</p>` : ''}
+    <form method="post" action="/i/${encodeURIComponent(G.token)}" class="gate-acts"><button class="btn">${G.n ? t('登录') : t('进入')}</button><a class="tb" href="/">${G.here ? t('保持现在的账号') : t('不用了，去首页')}</a></form>${langs}`;
 } else if (G.mode === 'app') {
   el.innerHTML = `${MARK}
     <h1>${t('在手机的知音里登录')}</h1>

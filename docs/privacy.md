@@ -61,7 +61,7 @@ On the machine running Zhiyin:
   thumbs-down, the music channels you subscribe to, and the songs in playlists you made (not the ones saved from
   Zhiyin's stations);
 - if your likes come from a NetEase Cloud Music or QQ Music profile, and for any profile link you add on Your Ear
-  (up to three, kept in your settings until you delete them there): the lists anyone can see there, read at most
+  (up to ten, kept in your settings until you delete them there): the lists anyone can see there, read at most
   once a week (the playlists you made, the ones by others you keep, and on QQ Music the albums you keep), as each
   list's name, maker and dates, and each song's title, artists, album and release date;
 - what you did in Zhiyin: plays, skips, likes, refusals, songs you asked for. Each play records how it started (you

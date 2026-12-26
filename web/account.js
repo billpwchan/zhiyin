@@ -49,8 +49,8 @@ function youtube() {
 }
 
 /* An account made without signing up: it lives in this browser until it is tied to something */
-async function begin() {
-  if (!guest()) return true;
+async function begin() { return guest() ? (begin.on ||= make().finally(() => { begin.on = null; })) : true; }   // two quick hearts, one account
+async function make() {
   if (!ways().open) { toast(t('现在只能通过朋友的邀请加入')); return false; }
   try { UID = root.dataset.uid = (await api('start', null, {})).uid || ''; DB.me = { ...ME(), sample: false, uid: UID, status: 'new' }; return true; } catch (e) { toast(e.message || t('没有连上，稍后再试')); return false; }
 }
@@ -190,7 +190,7 @@ async function hiddenPage() {
   for (const s of [...r.songs, ...r.resting]) take(s);
   const part = (h, songs, act) => (songs.length ? sec(h, block(songs, songs.map((s) => one(s, act)).join(''), 'class="rows"')) : '');
   return { cls: 'narrow', html: `<h1>${t('不再推荐的')}</h1>${r.songs.length + r.artists.length + r.resting.length ? '' : `<p class="sub">${t('还没有。听到不想听的，点播放器左边的叉，它就会在这里。')}</p>`}
-    ${r.artists.length ? sec(t('歌手'), `<div class="rows">${r.artists.map((a) => `<div class="row plainrow"><span></span><div style="min-width:0"><div class="t"><a href="#/artist/${a.id || `~${encodeURIComponent(a.name)}`}">${esc(a.name)}</a></div></div><button class="tb" data-back="${a.v}" data-act="undo">${t('放回来')}</button></div>`).join('')}</div>`) : ''}
+    ${r.artists.length ? sec(t('歌手'), `<div class="rows">${r.artists.map((a) => `<div class="row plainrow"><span></span><div style="min-width:0"><div class="t"><a href="#/artist/${esc(a.id) || `~${encodeURIComponent(a.name)}`}">${esc(a.name)}</a></div></div><button class="tb" data-back="${a.v}" data-act="undo">${t('放回来')}</button></div>`).join('')}</div>`) : ''}
     ${part(t('歌'), r.songs, 'undo')}${part(t('你喜欢的，先歇一阵'), r.resting, 'rest')}` };
 }
 async function putBack(b) {
@@ -209,7 +209,7 @@ function noArtist(s) {
 function fromGoogle() {
   const q = new URLSearchParams(location.search), g = q.get('google'); if (!g) return;
   history.replaceState(null, '', location.pathname + location.hash);
-  const m = { cancelled: t('没有连接，可以再试一次'), noscope: t('Google 那一步没有勾上 YouTube，读不到你的喜欢。可以再连一次，或者直接挑几首歌'), taken: t('这个 Google 账号已经是另一位听众的'), stale: t('等太久了，再连一次'), kept: t('连上了。以后在哪里都能用这个 Google 账号登录') }[g];
+  const m = { cancelled: t('没有连接，可以再试一次'), noscope: t('Google 那一步没有勾上 YouTube，读不到你的喜欢。可以再连一次，或者直接挑几首歌'), taken: t('这个 Google 账号连着你的另一个知音账号。想回到那边，先在设置里退出，再用 Google 登录'), back: t('回到你原来的账号了，刚才点的喜欢也带过来了'), stale: t('等太久了，再连一次'), kept: t('连上了。以后在哪里都能用这个 Google 账号登录') }[g];
   if (m) setTimeout(() => toast(m, null, 7000), 400);
 }
 const guestMenu = () => [ways().google && { t: t('登录'), href: '/auth/google/start?mode=login' }, { t: t('知音是什么'), href: '/about' }, { t: t('知音怎么用你的数据'), href: '/privacy' }, '-',

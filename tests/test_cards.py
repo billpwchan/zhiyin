@@ -469,8 +469,8 @@ def test_qq_covers_pass_through_only_as_covers_and_on_each_visitors_own_allowanc
             ytm.cover_bytes(bad)
     monkeypatch.setattr(server, "_rates", {})
     monkeypatch.setattr(server, "PASS_PER_IP", 3)
-    assert [server._sample_may_fetch("/api/img", {"u": u}, "1.1.1.1") for _ in range(4)] == [True, True, True, False]
-    assert server._sample_may_fetch("/api/img", {"u": u}, "2.2.2.2")   # another visitor's record isn't held up
+    assert [server._may_fetch(server._fetches("/api/img", {"u": u}), "1.1.1.1") for _ in range(4)] == [True, True, True, False]
+    assert server._may_fetch("pass", "2.2.2.2")   # another visitor's record isn't held up
     assert "img" not in server._rates                                    # nor anyone's YouTube covers
 
 

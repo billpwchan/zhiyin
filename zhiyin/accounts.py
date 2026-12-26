@@ -136,6 +136,15 @@ def end_session(token: str | None) -> None:
         con.commit()
 
 
+def only_here(uid: str, token: str | None) -> None:
+    """From when an account is tied to a Google account, that is how it is opened: links made for it before stop
+    working, and so do the other browsers they opened, which may not all have been its owner's."""
+    con = store.db()
+    con.execute("delete from sessions where uid=? and id!=?", (uid, _h(token or "")))
+    con.execute("delete from invites where uid=?", (uid,))
+    con.commit()
+
+
 def delete(uid: str) -> None:
     """Everything the listener left here: likes read from their account, feedback, history, tokens, sessions, shared cards."""
     if uid == store.OWNER:

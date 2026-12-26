@@ -60,7 +60,8 @@ PARTIAL_N = 25   # songs matched between one look at a first import and the next
 
 class _Growing:
     """A first import shows itself as it goes: the songs matched so far can be played while the rest are looked up.
-    It is read again from the start if it is cut off (`partial`); what was looked up is cached."""
+    They are marked `half`, so that one cut off is read again from the start (what was looked up is cached) and nothing
+    that was in the library before it is touched."""
 
     def __init__(self, on: bool, lib: dict, total: int):
         self.on, self.lib, self.total, self.n, self.got = on, lib, total, 0, {}
@@ -74,15 +75,15 @@ class _Growing:
             for _, r in sorted(self.got.copy().items()):
                 if r["vid"] not in seen:
                     seen.add(r["vid"])
-                    recs.append({**r, "rank": len(recs)})
+                    recs.append({**r, "rank": len(recs), "half": True})
             store.write_json(store.LIBRARY, {**self.lib, "tracks": recs + self.lib.get("tracks", []), "partial": [self.n, self.total]})
 
 
 def _whole() -> dict:
-    """The library as last read to the end."""
+    """The library as last read to the end: without what an import cut off halfway had found."""
     lib = store.read_json(store.LIBRARY) or {}
     if lib.pop("partial", None):
-        lib["tracks"] = [t for t in lib["tracks"] if t.get("source") == "here"]
+        lib["tracks"] = [t for t in lib["tracks"] if not t.get("half")]
     return lib
 
 
@@ -109,6 +110,8 @@ def adopt() -> int:
         keys.add(key)
         added.append({**_record(0, r["vid"], t["type"] or "UGC", t["title"], t["artists"], t.get("album"), t.get("dur"), "here"),
                       "liked_est": time.strftime("%Y-%m-%d", time.localtime(r["ts"]))})
+    still = {r["vid"] for r in store.db().execute("select vid from feedback where uid=? and action='like'", (store.uid(),))}
+    added = [r for r in added if r["vid"] in still]   # one may have been taken back while the others were looked up
     if added:
         base = min((t["rank"] for t in recs), default=len(added))
         for j, r in enumerate(added):
@@ -118,13 +121,29 @@ def adopt() -> int:
     return len(added)
 
 
-def drop(source: str) -> int:
-    """Every song that came from one place leaves (their YouTube connection ended, or can't be read any more)."""
+def unheart(vid: str) -> bool:
+    """A heart given here is taken back: the song leaves again, unless another place says they like it."""
     lib = _whole()
+    keep = [t for t in lib.get("tracks", []) if t.get("source") != "here" or vid not in (t["vid"], t.get("mv"), t.get("ll"))]
+    if gone := len(keep) < len(lib.get("tracks", [])):
+        store.write_json(store.LIBRARY, {**lib, "tracks": keep})
+    return gone
+
+
+def drop(source: str) -> int:
+    """Every song that came from one place leaves (their YouTube connection ended, or can't be read any more), and what
+    was noted about reading it. A song liked in two places is only kept once, under the first: when that one leaves,
+    YouTube's likes are gone through from the beginning next time (`google_all`)."""
+    lib = _whole()
+    if not lib:
+        return 0
     keep = [t for t in lib.get("tracks", []) if t.get("source") != source]
     n = len(lib.get("tracks", [])) - len(keep)
-    if n:
-        store.write_json(store.LIBRARY, {**{k: v for k, v in lib.items() if source != "google" or k != "google_since"}, "tracks": keep})
+    notes = ("google_since", "google_all") if source == "google" else ("source", "netease", "unmatched")
+    out = {**{k: v for k, v in lib.items() if k not in notes}, "tracks": keep}
+    if source != "google" and out.get("google_since"):
+        out["google_all"] = True
+    store.write_json(store.LIBRARY, out)
     return n
 
 
@@ -238,7 +257,7 @@ def sync_from_google(log=print, glimpsed=None) -> dict:
     have_keys = {(song_key(t["title"]), fold(t["artists"][0]["name"]) if t["artists"] else "") for t in recs}
     # A library imported another way only takes likes made after it was taken; older entries are already in it,
     # often under another video of the same song.
-    since = 0 if first else lib.get("google_since") or lib.get("synced") or 0
+    since = 0 if lib.pop("google_all", None) or first else lib.get("google_since") or lib.get("synced") or 0
 
     def liked_ts(it):
         try:
@@ -443,7 +462,7 @@ def sync_from_app(link: str, log=print, glimpsed=None, got: dict | None = None) 
     have = {t["ne"] for t in recs if t.get("ne")}
     todo = [t for t in ne_tracks if t["ne"] not in have]
     log(i18n.tr("在 YouTube Music 上找 {n} 首歌", n=len(todo)))
-    grow = _Growing(first, lib, len(todo))
+    grow, failed = _Growing(first, lib, len(todo)), []
 
     def record(t, h):
         r = _record(0, h["vid"], h["type"] or "ATV", h["title"], h["artists"], h.get("album"), h.get("dur") or t["dur"], app)
@@ -452,7 +471,13 @@ def sync_from_app(link: str, log=print, glimpsed=None, got: dict | None = None) 
 
     def find(x):
         i, t = x
-        h = match_app(t)
+        try:
+            h = match_app(t)
+        except Exception as e:   # noqa: BLE001 - one song YouTube Music didn't answer for is looked up again next time
+            failed.append(e)
+            if len(failed) > max(5, len(todo) // 10):
+                raise   # it isn't one song: nothing is answering
+            h = None
         # kept aside under every name of its artist, so YouTube Music's spelling of it is recognised too
         aka = [] if h else _aliases(t, 1)
         grow.add(i, record(t, h) if h else None)

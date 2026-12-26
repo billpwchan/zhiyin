@@ -89,8 +89,8 @@ const has = (s, f) => (s.s ||= fold(s.t) + '|' + s.a.map((a) => fold(a[0])).join
 
 /* ---------- songs as the page shows them ---------- */
 const title = (s) => { const [a, b] = name(s); return esc(a) + (b ? `<em>${esc(b)}</em>` : ''); };
-const who = (s) => s.a.filter((a) => a[0]).slice(0, 2).map(([n, id]) => `<a href="#/artist/${id || `~${encodeURIComponent(n)}`}">${esc(n)}</a>`).join(LANG === 'en' ? ', ' : '、');
-const alb = (s) => (s.al ? (s.al[1] ? `<a href="#/album/${s.al[1]}">${esc(s.al[0])}</a>` : esc(s.al[0])) : '');
+const who = (s) => s.a.filter((a) => a[0]).slice(0, 2).map(([n, id]) => `<a href="#/artist/${esc(id) || `~${encodeURIComponent(n)}`}">${esc(n)}</a>`).join(LANG === 'en' ? ', ' : '、');
+const alb = (s) => (s.al ? (s.al[1] ? `<a href="#/album/${esc(s.al[1])}">${esc(s.al[0])}</a>` : esc(s.al[0])) : '');
 const src = (s, n) => (s.c || '').replaceAll('{s}', n);
 const pic = (url, n) => esc((url || '').replaceAll('{s}', n).replace(/=w\d+-h\d+/, `=w${n}-h${n}`));
 const cover = (s, n = 120, eager) => `<span class="cv"><img referrerpolicy="no-referrer" src="${esc(src(s, n))}" alt="" ${eager ? '' : 'loading="lazy"'} decoding="async">`;
@@ -102,7 +102,7 @@ const hrt = (s) => `<button class="hrt ${liked(s) ? 'on' : ''}" data-like="${s.v
 const tagOf = (k) => (k === 'new' ? `<span class="tag">${t('新')}</span>` : k === 'again' ? `<span class="tag">${t('再听')}</span>` : '<span></span>');
 const row = (s, i, { wide, kind, no } = {}) => `<div class="row" tabindex="0" data-v="${s.v}" data-i="${i}">${no ? `<span class="no num">${no}</span>` : cover(s) + EQ}<div style="min-width:0"><div class="t">${title(s)}</div><div class="a">${who(s)}</div></div>${wide ? `<div class="al">${s.al && name({ t: s.al[0] })[0] !== name(s)[0] ? alb(s) : ''}</div>` : ''}${tagOf(kind)}${hrt(s)}<span class="d"><span>${s.d ? mmss(s.d) : ''}</span><button data-more="${s.v}" aria-label="${t('更多')}">${I.dots}</button></span></div>`;
 const card = (s, i, label = '') => `<div class="card" tabindex="0" data-v="${s.v}" data-i="${i}">${label ? `<div class="lb">${label}</div>` : ''}${cover(s, 400)}<span class="pl">${I.play}</span>${EQ}<div class="t">${title(s)}</div><div class="a">${who(s)}</div></div>`;
-const face = (a) => `<a class="card round" href="#/artist/${a.id}"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(a.thumb, 400)}" alt="" loading="lazy"></span><div class="t">${esc(a.name)}</div></a>`;
+const face = (a) => `<a class="card round" href="#/artist/${esc(a.id)}"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(a.thumb, 400)}" alt="" loading="lazy"></span><div class="t">${esc(a.name)}</div></a>`;
 
 /* a block of songs plays in the order it is shown; `lists` lets a click find its queue and who asked for it */
 let lists = [];
@@ -300,7 +300,7 @@ async function artistPage(id) {
   let a; try { a = await api('catalog/artist', { id }); } catch (e) { if (e.status !== 404) throw e; return { html: `<p class="none">${t('YouTube Music 里没有这位的歌手页')}</p>` }; }
   const all = a.songs.map(take), own = mine.filter((s) => s.a.some((x) => x[1] === id || x[0] === a.name)).sort((x, y) => (y.n || 0) - (x.n || 0) || (y.at || '').localeCompare(x.at || ''));
   const ours = new Set(own.map((s) => s.v)), rest = all.filter((s) => !ours.has(s.v));
-  const rel = (k, h) => { const r = a.releases.filter((x) => (x.kind === 'albums') === (k === 'albums')); return r.length ? sec(h, `<div class="shelf">${r.map((x) => `<a class="card" href="#/album/${x.id}"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(x.thumb, 400)}" alt="" loading="lazy"></span><div class="t">${esc(x.title)}</div><div class="a num">${esc(x.year || '')}</div></a>`).join('')}</div>`, arrows()) : ''; };
+  const rel = (k, h) => { const r = a.releases.filter((x) => (x.kind === 'albums') === (k === 'albums')); return r.length ? sec(h, `<div class="shelf">${r.map((x) => `<a class="card" href="#/album/${esc(x.id)}"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(x.thumb, 400)}" alt="" loading="lazy"></span><div class="t">${esc(x.title)}</div><div class="a num">${esc(x.year || '')}</div></a>`).join('')}</div>`, arrows()) : ''; };
   page.play = [...own, ...rest]; page.rest = rest;
   return { html: `<div class="hero who"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(a.thumb, 600)}" alt=""></span><div><h1>${esc(a.name)}</h1><p class="sub">${own.length ? t('你喜欢 {n} 首', { n: own.length }) : t('你还没有喜欢过')}</p><div class="acts">${btn('data-play', t('播放'))}</div></div></div>`
     + (own.length ? sec(t('你喜欢的'), rows(own, { two: own.length > 3, r: Math.min(5, Math.ceil(own.length / 2)) })) : '')
@@ -380,8 +380,8 @@ function place(el, at) {
 const songMenu = (s, at) => menu([
   { t: t('下一首放'), do: () => putNext(s) },
   { t: liked(s) ? t('不再喜欢') : t('喜欢'), do: () => like(s.v) }, '-',
-  ...s.a.filter((a) => a[0]).slice(0, 2).map(([n, id]) => ({ t: n, href: `#/artist/${id || `~${encodeURIComponent(n)}`}` })),
-  s.al?.[1] && { t: t('专辑：{s}', { s: s.al[0] }), href: `#/album/${s.al[1]}` },
+  ...s.a.filter((a) => a[0]).slice(0, 2).map(([n, id]) => ({ t: n, href: `#/artist/${esc(id) || `~${encodeURIComponent(n)}`}` })),
+  s.al?.[1] && { t: t('专辑：{s}', { s: s.al[0] }), href: `#/album/${esc(s.al[1])}` },
   { t: t('在 YouTube Music 里打开'), href: `https://music.youtube.com/watch?v=${s.v}`, out: 1 },
   { t: t('复制链接'), do: () => navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${s.v}`).then(() => toast(t('已复制'))) }, '-',
   { t: t('不想听'), do: () => dismiss(s) },

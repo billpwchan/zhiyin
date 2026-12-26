@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 from ytmusicapi import YTMusic
@@ -306,12 +308,47 @@ def cover_url(t: dict, size: int = 120) -> str:
     return u or f"https://i.ytimg.com/vi/{t['vid']}/mqdefault.jpg"
 
 
+IMG_BYTES = int(os.environ.get("ZHIYIN_IMG_CACHE_MB", 1500)) << 20
+
+
+def _plain(u: str) -> str:
+    """One address for one picture: YouTube's crop (sqp, rs) stays, anything else after the ? is dropped."""
+    p = urlsplit(u)
+    keep = [(k, v) for k, v in parse_qsl(p.query) if p.hostname == "i.ytimg.com" and k in ("sqp", "rs")]
+    return urlunsplit(("https", p.hostname or "", p.path, urlencode(keep), ""))
+
+
 def _cover_path(u: str):
     return store.CACHE / "img" / hashlib.sha1(u.encode()).hexdigest()
 
 
+def _cover_at(u: str):
+    """Where a cover is kept, as it is asked for now or as it was before addresses were made plain."""
+    return next((f for f in (_cover_path(_plain(u)), _cover_path(u)) if f.exists()), None)
+
+
 def cover_cached(u: str) -> bool:
-    return _cover_path(u).exists()
+    return _cover_at(u) is not None
+
+
+def sweep_covers() -> int:
+    """Covers past IMG_BYTES in all: those nobody has looked at for longest go, down to four fifths of it."""
+    files = []
+    for f in (store.CACHE / "img").glob("*"):
+        try:
+            st = f.stat()
+            files.append((st.st_mtime, st.st_size, f))
+        except FileNotFoundError:
+            continue
+    total, n = sum(x[1] for x in files), 0
+    if total <= IMG_BYTES:
+        return 0
+    for _, size, f in sorted(files, key=lambda x: x[0]):
+        if total <= IMG_BYTES * .8:
+            break
+        f.unlink(missing_ok=True)
+        total, n = total - size, n + 1
+    return n
 
 
 def _fetch_cover(u: str, follow: bool = True) -> bytes:
@@ -343,10 +380,15 @@ def cover_file(u: str):
     from urllib.parse import urlparse
     if urlparse(u).hostname not in COVER_HOSTS or urlparse(u).hostname in PASS_HOSTS:
         raise ValueError("host")
-    f = _cover_path(u)
+    if f := _cover_at(u):
+        if time.time() - f.stat().st_mtime > DAY:
+            f.touch()   # looked at today: the last to go when room is needed
+        return f
+    f = _cover_path(_plain(u))
     f.parent.mkdir(parents=True, exist_ok=True)
-    if not f.exists():
-        f.write_bytes(_fetch_cover(u))
+    tmp = f.with_name(f"{f.name}.{secrets.token_hex(4)}")
+    tmp.write_bytes(_fetch_cover(_plain(u)))
+    tmp.replace(f)
     return f
 
 

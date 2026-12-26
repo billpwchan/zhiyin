@@ -108,6 +108,26 @@ def first_run_allowance(songs: int = 0) -> float:
     return min(FIRST_RUN_MAX, FIRST_RUN_USD * max(1.0, songs / 800))
 
 
+# All first setups together: a crowd arriving at once, or somebody making accounts by script, leaves the month its other
+# listeners. Whoever comes when it is spent has a list every day meanwhile; their kinds of music are made when there is
+# room again (server._resume).
+FIRST_DAY, FIRST_MONTH = 0.2, 0.6   # of the pool
+FIRST_ADDRESS = 0.25                # of a day's, for accounts made from one address
+
+
+def first_room(uid: str, near: list[str] = ()) -> bool:
+    """Whether another first setup may begin now. `near`: the accounts made from the same address as this one."""
+    if source(uid) != "key" or uid == store.OWNER:
+        return True
+
+    def cost(days: int, uids=None) -> float:
+        since = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
+        rows = store.db().execute("select uid, sum(usd) usd from usage where source='key:first' and day>=? group by uid", (since,))
+        return sum(r["usd"] for r in rows if uids is None or r["uid"] in uids)
+    day = POOL_USD * FIRST_DAY
+    return cost(30) < POOL_USD * FIRST_MONTH and cost(1) < day and cost(1, {uid, *near}) < day * FIRST_ADDRESS
+
+
 def first_run_left(uid: str, songs: int = 0) -> float:
     return first_run_allowance(songs) - spent(uid, days=30, source="key:first")
 
