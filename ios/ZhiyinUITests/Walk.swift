@@ -29,20 +29,20 @@ final class Walk: XCTestCase {
     @MainActor private func kind() { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "东京律动")).firstMatch.tap() }
     /// Two fingers in the middle of the page, as far apart as a hand's.
     @MainActor private func pinch(_ by: CGFloat) {
-        let h = app.frame.height
+        let h = app.frame.height, wide = app.frame.width
         // apart: from the middle of the page outwards. Together: over one song, or a finger would start on the bar below
         var r = app.scrollViews.allElementsBoundByIndex.first { $0.frame.height > h * 0.6 && $0.isHittable }
         if by < 1 {
             // every question about an element looks again at the whole page: ask once
-            var best: (w: CGFloat, name: String) = (0, "")
+            var best: (w: CGFloat, y: CGFloat, name: String) = (0, 0, "")
             func look(_ e: any XCUIElementSnapshot) {
                 let f = e.frame
-                if e.elementType == .button, f.minY > h * 0.2, f.maxY < h * 0.78, f.minX >= 0, f.height > 30, f.width > best.w, !e.label.isEmpty { best = (f.width, e.label) }
+                if e.elementType == .button, f.minY > h * 0.2, f.maxY < h * 0.78, f.minX >= 0, f.maxX <= wide, f.height > 40, f.width > best.w, !e.label.isEmpty { best = (f.width, f.minY, e.label) }
                 e.children.forEach(look)
             }
             if let page = try? app.snapshot() { look(page) }
             if best.w == 0 { app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 1); if let page = try? app.snapshot() { look(page) } }      // a small phone: the songs are further down
-            r = app.buttons.matching(NSPredicate(format: "label == %@", best.name)).allElementsBoundByIndex.first { abs($0.frame.width - best.w) < 1 }      // the same song may be on another page too
+            r = app.buttons.matching(NSPredicate(format: "label == %@", best.name)).allElementsBoundByIndex.first { abs($0.frame.width - best.w) < 1 && abs($0.frame.minY - best.y) < 1 }      // the same song may be on another page too
             XCTAssertNotNil(r, "a song to pinch")
         }
         r?.pinch(withScale: min(max(by, 0.5), 2.1), velocity: by < 1 ? -2 : 3)
@@ -250,6 +250,7 @@ final class Walk: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "나의")).firstMatch
         say("push right"); let r = row.frame.midY / app.frame.height; at(0.3, r).press(forDuration: 0.03, thenDragTo: at(0.75, r), withVelocity: 500, thenHoldForDuration: 0.2); shot("80-next", after: 0.8)
+        if app.frame.height < 700 { at(0.5, 0.55).press(forDuration: 0.03, thenDragTo: at(0.5, 0.25), withVelocity: 300, thenHoldForDuration: 0.2); Thread.sleep(forTimeInterval: 1) }      // a small phone: the next line is under the dock
         say("push left"); let f = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "괜찮아도")).firstMatch.frame.midY / app.frame.height; at(0.7, f).press(forDuration: 0.03, thenDragTo: at(0.1, f), withVelocity: 500, thenHoldForDuration: 0.2); shot("81-away", after: 1)
         press("撤销", "復原", "Undo"); Thread.sleep(forTimeInterval: 1)
         say("music"); tab(1); shot("82-music", after: 1.2); say("kind"); kind(); shot("83-kind", after: 1.4)
