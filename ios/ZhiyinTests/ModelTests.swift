@@ -38,7 +38,7 @@ struct ModelTests {
     @Test func aKindMixesInWhatIsNew() {
         let own = (0 ..< 8).map { song("o\($0)", by: "a\($0)") }, new = (0 ..< 3).map { song("n\($0)", by: "b\($0)") }
         let m = Mix.kind(own, new)
-        #expect(m.count == 11 && m[3].v.hasPrefix("n") && m[7].v.hasPrefix("n"))
+        #expect(m.count == 11 && m[3].v.hasPrefix("n") && m[8].v.hasPrefix("n"))
         #expect(Mix.kind([], new).count == 3)
     }
 
@@ -76,5 +76,58 @@ struct ModelTests {
         #expect(Kept.read(now: .now.addingTimeInterval(13 * 3600)) == nil)
         Kept.forget()
         #expect(Kept.read() == nil)
+    }
+
+    // MARK: what they said, against what the server still says
+
+    private func home(_ songs: [(String, String)], no: [String] = []) -> Home {
+        let all = songs.map { #"{"v":"\#($0.0)","t":"\#($0.0)","a":[["X",null]],"k":"\#($0.1)"}"# }.joined(separator: ",")
+        return try! JSONDecoder().decode(Home.self, from: Data(#"{"date":"2026-12-26","pid":null,"today":[],"lanes":[],"songs":[\#(all)],"no":[\#(no.map { "\"\($0)\"" }.joined(separator: ","))],"country":null}"#.utf8))
+    }
+
+    @Test @MainActor func aLikeOutlivesAnOlderAnswer() {
+        let shelf = Shelf(), old = song("n1")
+        defer { UserDefaults.standard.removeObject(forKey: "waiting") }
+        shelf.take(home([("n1", "new"), ("m1", "mine")]))
+        shelf.like(old, true)
+        #expect(shelf.isLiked(old) && shelf.mine.map(\.v).contains("n1"))
+        shelf.take(home([("n1", "new"), ("m1", "mine")]))            // read before the like arrived
+        #expect(shelf.isLiked(old) && shelf.mine.map(\.v).contains("n1"))
+        shelf.like(song("m1"), false)
+        shelf.take(home([("n1", "like"), ("m1", "mine")]))
+        #expect(!shelf.isLiked(song("m1")) && !shelf.mine.map(\.v).contains("m1") && shelf.isLiked(old))
+    }
+
+    @Test @MainActor func whatTheServerNoLongerListsIsNoLongerTheirs() {
+        let shelf = Shelf()
+        shelf.take(home([("m1", "mine"), ("m2", "mine")]))
+        shelf.take(home([("m2", "mine")]))
+        #expect(!shelf.isLiked(song("m1")) && shelf.songs["m1"]?.k == "cat" && shelf.mine.map(\.v) == ["m2"])
+    }
+
+    @Test @MainActor func aSongPutAwayStaysAway() {
+        let shelf = Shelf()
+        defer { UserDefaults.standard.removeObject(forKey: "waiting") }
+        shelf.take(home([("m1", "mine"), ("m2", "mine")], no: ["m2"]))
+        #expect(shelf.isHidden(song("m2")))
+        shelf.hide(song("m1"), true)
+        shelf.hide(song("m2"), false)
+        shelf.take(home([("m1", "mine"), ("m2", "mine")], no: ["m2"]))
+        #expect(shelf.isHidden(song("m1")) && !shelf.isHidden(song("m2")))
+    }
+
+    @Test @MainActor func anySongCanGoNextEvenOneAlreadyThere() {
+        Kept.forget()
+        let p = Player(), all = (0 ..< 5).map { song("q\($0)") }
+        p.ready(all)
+        p.putNext(all[3])
+        #expect(p.queue.map(\.v) == ["q0", "q3", "q1", "q2", "q4"] && p.current == all[0])
+        p.putNext(all[0])
+        #expect(p.current == all[0] && p.queue.filter { $0 == all[0] }.count >= 1)
+        p.dismiss(all[1])
+        #expect(!p.queue.contains(all[1]) && p.current == all[0])
+        p.notice?.undo?()
+        #expect(p.queue.contains(all[1]))
+        UserDefaults.standard.removeObject(forKey: "waiting")
     }
 }

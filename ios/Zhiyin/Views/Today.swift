@@ -80,5 +80,5 @@ struct TodayView: View {
         }.padding(.horizontal, 20).opacity(songs.isEmpty ? 0 : 1)
     }
 
-    private func span(_ s: Double) -> String { Duration.seconds((s / 60).rounded() * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide)) }
+    private func span(_ s: Double) -> String { Duration.seconds((s / 60).rounded() * 60).formatted(.units(allowed: [.hours, .minutes], width: Say.chinese ? .wide : .abbreviated)) }
 }

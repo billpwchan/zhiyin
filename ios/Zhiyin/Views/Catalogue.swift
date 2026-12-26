@@ -80,7 +80,7 @@ struct AlbumView: View {
                 if let p = page, let s = songs.first {
                     let liked = songs.filter { Shelf.shared.isLiked($0) }.count
                     Button { if let a = s.a.first { way.open(.artist(id: a.id, name: a.name)) } } label: {
-                        Text([s.artists, p.year].filter { !$0.isEmpty }.joined(separator: "，")).font(.zy(16)).foregroundStyle(Color.ink2)
+                        Text([s.artists, p.year].filter { !$0.isEmpty }.joined(separator: Say.comma)).font(.zy(16)).foregroundStyle(Color.ink2)
                     }.padding(.top, 6)
                     Text(liked > 0 ? "\(songs.count) 首，你喜欢 \(liked) 首" : "\(songs.count) 首").font(.zy(14)).foregroundStyle(Color.ink3).padding(.top, 3)
                 }

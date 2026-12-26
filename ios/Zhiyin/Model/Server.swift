@@ -23,16 +23,25 @@ final class Server {
         c.httpCookieAcceptPolicy = .never
         c.timeoutIntervalForRequest = 25
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.urlCache = nil                        // nothing of theirs stays behind on the phone
         net = URLSession(configuration: c)
         pass = Keychain.read()
         #if DEBUG
         if let uid = UserDefaults.standard.string(forKey: "zy.uid") { pass = Pass(token: "local", uid: uid) }
+        if UserDefaults.standard.bool(forKey: "zy.out") { pass = nil }
         #endif
     }
 
     func signOut() {
         pass = nil
         Keychain.write(nil)
+    }
+    /// The server forgets the session too.
+    func end(_ p: Pass) async {
+        var r = URLRequest(url: origin.appending(path: "auth/logout"))
+        r.httpMethod = "POST"
+        r.setValue("zy=\(p.token)", forHTTPHeaderField: "Cookie")
+        _ = try? await net.data(for: r)
     }
 
     // MARK: asking

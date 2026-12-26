@@ -112,8 +112,7 @@ struct SettingsView: View {
     private func option(_ s: Source, _ name: String, _ about: LocalizedStringKey) -> some View {
         Button {
             Task {
-                if s == .apple { door = await AppleMusic.ask(); guard door == .open else { return } }
-                player.use(s)
+                if let d = await player.choose(s) { door = d }
             }
         } label: {
             HStack(spacing: 14) {

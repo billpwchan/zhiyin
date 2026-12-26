@@ -84,7 +84,7 @@ struct SongMenu: ViewModifier {
             if let al = song.al, let id = al.id { Button { way.open(.album(id: id, name: al.name)) } label: { Label(al.name, systemImage: "square.stack") } }
             ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.v)")!) { Label("分享", systemImage: "square.and.arrow.up") }
             Divider()
-            Button(role: .destructive) { Shelf.shared.hide(song, true); Player.shared.say(String(localized: "《\(song.name)》不会再出现")) { Shelf.shared.hide(song, false) } } label: { Label("不想听", systemImage: "xmark") }
+            Button(role: .destructive) { Player.shared.dismiss(song) } label: { Label("不想听", systemImage: "xmark") }
         }
     }
 }
@@ -158,7 +158,7 @@ struct SongCard: View {
             }.frame(width: side, alignment: .leading)
         }
         .buttonStyle(Press()).modifier(SongMenu(song: song))
-        .accessibilityLabel(Text(verbatim: "\(song.name)，\(song.artists)"))
+        .accessibilityLabel(Text(verbatim: "\(song.name)\(Say.comma)\(song.artists)"))
     }
 }
 
@@ -210,7 +210,11 @@ struct Page<Content: View>: View {
         .overlay(alignment: .top) { Fade(on: under) }
         .overlay(alignment: .topLeading) {
             if pushed {
-                Button { dismiss() } label: { GlyphView(.back, 24).foregroundStyle(Color.ink).frame(width: 48, height: 48).contentShape(.rect) }
+                Button { dismiss() } label: {
+                    GlyphView(.back, 24).foregroundStyle(Color.ink).frame(width: 40, height: 40)
+                        .background(Color.ground.opacity(under ? 0.72 : 0), in: .circle).animation(.easeOut(duration: 0.18), value: under)
+                        .frame(width: 48, height: 48).contentShape(.rect)
+                }
                     .buttonStyle(Press()).padding(.leading, 6).accessibilityLabel(Text("返回"))
             }
         }

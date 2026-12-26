@@ -17,7 +17,7 @@ protocol Engine: AnyObject {
 enum Event: Equatable {
     case playing, paused, ended
     case moved(String)          // on to this song of the queue by itself
-    case failed(Int)            // YouTube's code, or 0
+    case failed(Int)            // YouTube's code; -1 it wasn't reached, -2 Apple's catalogue wasn't, -3 Apple Music won't play for them
     case missing                // not in this catalogue
 }
 

@@ -72,7 +72,7 @@ nonisolated struct Song: Codable, Hashable, Identifiable, Sendable {
     var plays: Int { n ?? 0 }
     var lanes: [String] { l ?? [] }
     var artist: String { a.first?.name ?? "" }
-    var artists: String { a.prefix(2).map(\.name).joined(separator: "、") }
+    var artists: String { a.prefix(2).map(\.name).joined(separator: Say.and) }
     var isTrack: Bool { ty == "ATV" }
 
     /// "世界の秘密 - Sekai no Himitsu", "Best Part (feat. H.E.R.)": the name, and what stands beside it quietly.
@@ -85,6 +85,13 @@ nonisolated struct Song: Codable, Hashable, Identifiable, Sendable {
         return (name + "|" + version + "|" + artist).lowercased().filter { !$0.isWhitespace }
     }
     func cover(_ px: Int) -> URL? { Covers.address(c, px) }
+}
+
+/// Names stand in a row with the marks of the language on the screen.
+nonisolated enum Say {
+    static let chinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false
+    static let comma = chinese ? "，" : ", "
+    static let and = chinese ? "、" : ", "
 }
 
 nonisolated enum Names {

@@ -20,8 +20,11 @@ final class Shelf {
 
     enum Stage: Equatable { case empty, loading, ready, signedOut, failed }
 
-    private var likes: [String: Bool] = [:]     // what they changed here, over what the server said
-    private(set) var hidden: Set<String> = []
+    /// What they changed here, over what the server said, until the server says the same.
+    private struct Word { let on: Bool, at: Date }
+    private var likes: [String: Word] = [:]
+    private var hides: [String: Word] = [:]
+    private var no: Set<String> = []            // what the server keeps out
     private var byKey: [String: Song] = [:]
     private var fetched = Date.distantPast
     private let file = URL.applicationSupportDirectory.appending(path: "home.json")
@@ -32,6 +35,7 @@ final class Shelf {
         guard Server.shared.pass != nil else { stage = .signedOut; return }
         if stage == .empty || stage == .signedOut {
             stage = .loading
+            recall()
             let file = file
             if let h = await Task.detached(operation: { () -> Home? in
                 guard let d = try? Data(contentsOf: file) else { return nil }
@@ -43,21 +47,24 @@ final class Shelf {
 
     func refresh(force: Bool = false) async {
         let stale = Date.now.timeIntervalSince(fetched) > 900 || date != Day.string(.now)
-        guard force || stale else { return }
+        guard force || stale else { return await send() }
+        let asker = Server.shared.pass
         do {
             let d = try await Server.shared.data(URLRequest(url: Server.shared.origin.appending(path: "api/home")))
             let h = try await Task.detached { try JSONDecoder().decode(Home.self, from: d) }.value
+            guard Server.shared.pass == asker else { return }       // they signed out meanwhile
             fetched = .now
-            likes = likes.filter { waiting[$0.key] != nil }
             take(h)
             stage = .ready
             let file = file
-            Task.detached {
+            await Task.detached {
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? d.write(to: file, options: .atomic)
-            }
+            }.value
+            if Server.shared.pass != asker { try? FileManager.default.removeItem(at: file) }
         } catch Trouble.signedOut {
-            forget()
+            if Server.shared.pass == asker { forget() }
+            return
         } catch is CancellationError {
         } catch {
             if stage != .ready { stage = .failed }
@@ -65,7 +72,7 @@ final class Shelf {
         await send()
     }
 
-    private func take(_ h: Home) {
+    func take(_ h: Home) {
         var by: [String: Song] = [:], keys: [String: Song] = [:], own: [Song] = [], count: [String: Int] = [:]
         for s in h.songs {
             by[s.v] = s
@@ -75,7 +82,12 @@ final class Shelf {
             own.append(s)
             for l in s.lanes { count[l, default: 0] += 1 }
         }
-        songs = by.merging(songs.filter { by[$0.key] == nil }) { a, _ in a }   // songs met in the catalogue stay known
+        for (v, s) in songs where by[v] == nil {    // songs met in the catalogue stay known, no longer as theirs
+            var s = s
+            if s.k == "mine" || s.k == "like" { s.k = "cat"; s.at = nil }
+            by[v] = s
+        }
+        songs = by
         byKey = keys
         mine = own.sorted { ($0.at ?? "") > ($1.at ?? "") }
         lanes = h.lanes
@@ -84,16 +96,22 @@ final class Shelf {
         today = h.today.compactMap { by[$0.v] }
         date = h.date
         playlist = h.pid
-        hidden = Set(h.no).union(hidden)
-        for (v, on) in likes { place(v, on) }
+        no = Set(h.no)
+        // the server agrees, or it has had ten minutes and still doesn't
+        let old = Date.now.addingTimeInterval(-600)
+        likes = likes.filter { v, w in waiting["like:" + v] != nil || w.on != theirs(songs[v]) && w.at > old }
+        hides = hides.filter { v, w in waiting["hide:" + v] != nil || w.on != no.contains(v) && w.at > old }
+        for (v, w) in likes { place(v, w.on) }
         version += 1
     }
 
     func forget() {
+        let gone = Server.shared.pass
         Server.shared.signOut()
+        if let gone { Task { await Server.shared.end(gone) } }
         Player.shared.clear()
         try? FileManager.default.removeItem(at: file)
-        songs = [:]; mine = []; today = []; lanes = []; likes = [:]; hidden = []; byKey = [:]; waiting = [:]; fetched = .distantPast
+        songs = [:]; mine = []; today = []; lanes = []; likes = [:]; hides = [:]; no = []; kinds = [:]; laneCount = [:]; date = ""; playlist = nil; byKey = [:]; waiting = [:]; fetched = .distantPast
         saveWaiting()
         stage = .signedOut
     }
@@ -109,11 +127,15 @@ final class Shelf {
 
     // MARK: what they say
 
-    func isLiked(_ s: Song) -> Bool { likes[s.v] ?? (s.k == "mine" || s.k == "like") }
-    func isHidden(_ s: Song) -> Bool { hidden.contains(s.v) }
+    private func theirs(_ s: Song?) -> Bool { s?.k == "mine" || s?.k == "like" }
+    /// A list may hold an older copy of the song than the shelf does.
+    func isLiked(_ s: Song) -> Bool { likes[s.v]?.on ?? theirs(songs[s.v] ?? s) }
+    func isHidden(_ s: Song) -> Bool { hides[s.v]?.on ?? no.contains(s.v) }
 
     func like(_ s: Song, _ on: Bool) {
-        likes[s.v] = on
+        let s = songs[s.v] ?? s
+        likes[s.v] = Word(on: on, at: .now)
+        if songs[s.v] == nil { songs[s.v] = s }
         place(s.v, on)
         version += 1
         if s.k == "mine" {
@@ -125,7 +147,7 @@ final class Shelf {
 
     /// Not this song again: a new one is never recommended, one of their own rests for a season.
     func hide(_ s: Song, _ on: Bool) {
-        if on { hidden.insert(s.v) } else { hidden.remove(s.v) }
+        hides[s.v] = Word(on: on, at: .now)
         version += 1
         if isLiked(s) {
             tell("api/mine/hush", ["vid": s.v, "days": on ? 90 : 0], as: "hide:" + s.v)
@@ -167,19 +189,32 @@ final class Shelf {
         Task { await send() }
     }
 
+    /// What was said and not sent before the app was closed still counts.
+    private func recall() {
+        for (name, note) in waiting {
+            guard let b = try? JSONSerialization.jsonObject(with: note.body) as? [String: Any], let v = b["vid"] as? String else { continue }
+            if name.hasPrefix("like:") { likes[v] = Word(on: b["back"] as? Bool ?? (b["action"] as? String == "like"), at: note.at) }
+            if name.hasPrefix("hide:") { hides[v] = Word(on: (b["days"] as? Int).map { $0 > 0 } ?? (b["action"] as? String == "dislike"), at: note.at) }
+        }
+    }
+
     private func send() async {
-        guard !sending else { return }
+        guard !sending, Server.shared.pass != nil else { return }
         sending = true
+        var later = Set<String>()                   // refused for now: the others still go
         defer { sending = false }
-        for (name, note) in waiting.sorted(by: { $0.value.at < $1.value.at }) {
+        waiting = waiting.filter { $0.value.at > .now.addingTimeInterval(-3 * 86400) }
+        defer { saveWaiting() }
+        while let (name, note) = waiting.filter({ !later.contains($0.key) }).min(by: { $0.value.at < $1.value.at }) {
             var r = URLRequest(url: Server.shared.origin.appending(path: note.path))
             r.httpMethod = "POST"
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = note.body
-            do { _ = try await Server.shared.data(r) } catch Trouble.offline { return } catch Trouble.signedOut { return } catch {}
+            do { _ = try await Server.shared.data(r) } catch Trouble.server(let code) where (400 ..< 500).contains(code) && code != 429 {
+                // it will never take this one
+            } catch Trouble.server(_) { later.insert(name); continue } catch Trouble.busy(_) { later.insert(name); continue } catch { return }
             if waiting[name]?.at == note.at { waiting[name] = nil }
         }
-        saveWaiting()
     }
 
     // MARK: finding

@@ -41,7 +41,7 @@ nonisolated enum Mix {
         return out
     }
 
-    /// One kind of music: theirs, with a new song every fourth.
+    /// One kind of music: theirs, with a new song among every four.
     static func kind(_ own: [Song], _ new: [Song]) -> [Song] {
         let base = ordered(own), extra = ordered(new, limit: 20)
         var out: [Song] = [], k = 0

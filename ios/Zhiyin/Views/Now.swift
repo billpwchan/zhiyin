@@ -104,7 +104,7 @@ struct Credits: View {
             ForEach(song.a, id: \.self) { a in Button(a.name) { way.open(.artist(id: a.id, name: a.name)) } }
             if let al = song.al, let id = al.id { Button("专辑：\(al.name)") { way.open(.album(id: id, name: al.name)) } }
         } label: {
-            Text(song.artists + (song.al.map { $0.name == song.name ? "" : "，" + $0.name } ?? "")).font(.zy(size)).foregroundStyle(Color.ink2).lineLimit(1)
+            Text(song.artists + (song.al.map { $0.name == song.name ? "" : Say.comma + $0.name } ?? "")).font(.zy(size)).foregroundStyle(Color.ink2).lineLimit(1)
         }.buttonStyle(Press())
     }
 }
@@ -225,7 +225,7 @@ struct Controls: View {
                 Button { Bump.press(); player.next() } label: { GlyphView(.next, 30).frame(width: 56, height: 56) }.accessibilityLabel(Text("下一首"))
                 Spacer()
                 Menu {
-                    Picker("播放到", selection: Binding(get: { player.source }, set: { player.use($0) })) {
+                    Picker("播放到", selection: Binding(get: { player.source }, set: { s in Task { await player.choose(s) } })) {
                         Text(verbatim: "Apple Music").tag(Source.apple); Text(verbatim: "YouTube").tag(Source.youtube)
                     }
                     ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.v)")!) { Label("分享这首", systemImage: "square.and.arrow.up") }

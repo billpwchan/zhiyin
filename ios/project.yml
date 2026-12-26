@@ -82,3 +82,5 @@ schemes:
       config: Debug
     test:
       targets: [ZhiyinTests, ZhiyinUITests]
+      commandLineArguments:              # tests never talk to the live site
+        "-zy.origin http://localhost:8853": true

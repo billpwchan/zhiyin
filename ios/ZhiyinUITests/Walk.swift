@@ -76,16 +76,31 @@ final class Walk: XCTestCase {
         XCTAssert(has("返回", "Back"), "a list asked for opens")
         press("返回", "Back"); Thread.sleep(forTimeInterval: 1)
         app.textFields.firstMatch.tap(); app.typeText("dean\n"); Thread.sleep(forTimeInterval: 5)
-        app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 1)
-        app.buttons.matching(identifier: "DEAN").firstMatch.tap(); shot("52-artist", after: 5)
+        at(0.5, 0.6).press(forDuration: 0.05, thenDragTo: at(0.5, 0.36), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.6)
+        app.buttons.matching(NSPredicate(format: "label == %@", "DEAN")).allElementsBoundByIndex.first { $0.frame.minY > 150 && $0.frame.maxY < 720 }?.tap(); shot("52-artist", after: 5)
         XCTAssert(has("返回", "Back"), "an artist opens")
         app.swipeUp(); app.swipeUp(); shot("53-artist-down", after: 1.5)
+        shot("53-artist-end")
         let album = app.buttons.allElementsBoundByIndex.first { let f = $0.frame; return f.width > 120 && f.width < 170 && f.minX >= 0 && f.minY > 100 && f.maxY < 640 }
         album?.tap(); shot("54-album", after: 5)
         press("返回", "Back"); Thread.sleep(forTimeInterval: 1); press("返回", "Back"); Thread.sleep(forTimeInterval: 1)
         tab(0); press("账号与播放", "帳戶與播放", "Account and playback"); shot("55-settings", after: 2)
         app.terminate()
-        open(signedIn: false); shot("56-door", after: 3)
+        open(["-zy.out", "YES"], signedIn: false); shot("56-door", after: 3)
+    }
+
+    /// A song held down: next, a song that already waits further on, and not this one.
+    @MainActor func testMenu() {
+        open(); continueAfterFailure = true
+        Thread.sleep(forTimeInterval: 5); app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "有一天")).firstMatch.tap(); Thread.sleep(forTimeInterval: 6)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "괜찮아도")).firstMatch
+        row.press(forDuration: 1.2); shot("70-menu", after: 0.8)
+        press("下一首放", "Play next"); shot("71-next", after: 1)
+        XCTAssertEqual(app.state, .runningForeground, "a waiting song moves up")
+        row.press(forDuration: 1.2); Thread.sleep(forTimeInterval: 0.8); press("不想听", "不想聽", "Not for me"); shot("72-not", after: 1)
+        press("撤销", "復原", "撤銷", "Undo"); Thread.sleep(forTimeInterval: 1)
+        at(0.75, 0.70).tap(); Thread.sleep(forTimeInterval: 1.5); press("接下来", "接下來", "Up next"); shot("73-queue", after: 1.5)
+        XCTAssert(has("暂停", "暫停", "Pause"), "goes on playing through all of it")
     }
 
     /// Closed in the middle of a song, it opens there again.
