@@ -35,7 +35,7 @@ if (G.mode === 'switch') {
     <form method="post" action="/i/${encodeURIComponent(G.token)}" class="gate-acts"><button class="btn">${G.used ? t('登录') : t('进入')}</button><a class="tb" href="/">${G.here ? t('保持现在的账号') : t('不用了，去首页')}</a></form>${langs}`;
 } else if (G.mode === 'carry') {
   el.innerHTML = `${MARK}
-    <h1>${t('这个 Google 账号已经有一个知音账号')}</h1>
+    <h1>${t('你已经有一个知音账号了')}</h1>
     <p>${G.name ? t('{name}的账号，里面有 {n} 首喜欢的歌。', { name: esc(G.name), n: G.n }) : t('里面有 {n} 首喜欢的歌。', { n: G.n })}${LANG === 'en' ? ' ' : ''}${G.k ? t('要把刚才在这里点的 {n} 首喜欢带过去吗？带过去以后，现在这个账号就删掉了。', { n: G.k }) : t('登录过去以后，现在这个空账号就删掉了。')}</p>
     <form method="post" action="/auth/google/carry?t=${encodeURIComponent(G.t)}" class="gate-acts"><button class="btn">${G.k ? t('带过去并登录') : t('登录')}</button><a class="tb" href="/">${t('留在现在的账号')}</a></form>${langs}`;
 } else if (G.mode === 'app') {

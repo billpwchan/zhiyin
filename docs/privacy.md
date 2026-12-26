@@ -118,7 +118,9 @@ An account needs no Google (`/api/start`, `/api/card/follow`). Liking a first so
 songs liked in it; pasting a NetEase or QQ Music link makes one from that playlist. The browser's session cookie is how
 they come back; Settings makes a 14-day sign-in link for another device, or ties the account to a Google account (openid,
 email, profile; no YouTube scope). How many accounts an address opened and how many requests to Ask it made in the last
-day are counted in memory only (`STARTS_PER_DAY`, `LINK_JOINS_PER_DAY`, `ASKS_PER_DAY`). An account made from a playlist keeps the playlist's address and key in its settings (`netease`, for either app), and reads the public likes (and NetEase's 听歌排行) on the same clock as
+day are counted in memory only (`STARTS_PER_DAY`, `LINK_JOINS_PER_DAY`, `ASKS_PER_DAY`). An account made here also carries, for 30 days, a keyed hash of the address it was made from (`at` in its settings,
+`cards.scramble`; IPv6 by /64), so that what all accounts from one address spend on Claude can be held to a share of the
+pool (`llm._crowded`). Deleting the account moves its spending, numbers only, to `gone:<hash>`, and after the 30 days to `gone`. An account made from a playlist keeps the playlist's address and key in its settings (`netease`, for either app), and reads the public likes (and NetEase's 听歌排行) on the same clock as
 YouTube likes: every 6 hours while they listen, at least every 25 days while they are away (`library.sync_from_app`).
 Each like is looked up on YouTube Music by artist and title (`library.match_app`); a match is kept as a library
 record with the app's song id and like date (estimated from release dates for QQ Music, which shows nobody when), and a like with no match keeps only its title, artists and date (`unmatched`), so it is never
