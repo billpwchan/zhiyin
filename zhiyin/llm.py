@@ -29,10 +29,14 @@ KEYS = [(v, os.environ[v]) for v in ("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY_FAL
 API_KEY = bool(KEYS)
 KEY_REST_S = 600
 WORKER = bool(os.environ.get("ZHIYIN_WORKER_TOKEN"))
-# The operator's key is one pool for everyone (a plan's monthly API credit, say): POOL_USD over any 30 days, spent no
-# faster than twice the even pace on any one day, and at most DAILY_USD a day for one listener.
+# The operator's key is one pool for everyone (a plan's monthly API credit, say): never more than POOL_USD over any 30
+# days. The amounts below it decide how a request is answered, not whether: they are the operator's worry, and no
+# listener is told about them. Past DAILY_USD in a day, or once the pool is down to its last LIGHT_SHARE, what somebody
+# is waiting for (waited()) runs on the lightest model, twenty times cheaper; what nobody is waiting for waits.
 POOL_USD = float(os.environ.get("ZHIYIN_KEY_MONTHLY_USD", 100))
 DAILY_USD = float(os.environ.get("ZHIYIN_LISTENER_DAILY_USD", 0.5))
+LIGHT_SHARE = 0.1
+LIGHT_DAILY_USD = 0.5   # several hundred requests in one day: past any person, not past a runaway page
 # A first setup reads the whole library once (about $2 for 800 likes): its own allowance, outside the day's, per 800
 # songs so a big library isn't cut off halfway, up to FIRST_RUN_MAX.
 FIRST_RUN_USD = float(os.environ.get("ZHIYIN_LISTENER_FIRST_RUN_USD", 4))
@@ -42,8 +46,9 @@ FIRST_RUN_MAX = float(os.environ.get("ZHIYIN_LISTENER_FIRST_RUN_MAX_USD", 20))
 KEY_MODEL = {"opus": os.environ.get("ZHIYIN_KEY_OPUS", "sonnet"), "sonnet": os.environ.get("ZHIYIN_KEY_SONNET", "sonnet"),
              "haiku": "haiku"}
 # Naming strangers' NetEase likes (cards.py), all of them together, each day, inside the month's pool. Haiku names
-# 600 likes for under a cent (measured 2026-10-26), so this is several hundred names a day.
-CARD_DAILY_USD = float(os.environ.get("ZHIYIN_CARD_DAILY_USD", 2))
+# 600 likes for a fifth of a cent (753 names cost $1.14), so this is some five thousand names a day: a post that takes
+# off is the last day to run out. Half the pool at most over a month, so cards never take the listeners' share.
+CARD_DAILY_USD = float(os.environ.get("ZHIYIN_CARD_DAILY_USD", 8))
 # The owner's own ceiling, far above a normal day (~$1-2), so a runaway loop or a stolen session can't drain the plan.
 OWNER_DAILY_USD = float(os.environ.get("ZHIYIN_OWNER_DAILY_USD", 30))
 WORKER_GONE_S = 120   # the worker long-polls every 25 s, so this much silence means the Mac is asleep or off
@@ -65,13 +70,27 @@ def background():
         _background.reset(t)
 
 
+_waited = contextvars.ContextVar("llm_waited", default=False)
+
+
+@contextlib.contextmanager
+def waited():
+    """Somebody is waiting for this answer: when the budget for the good model is used up, a light one answers."""
+    t = _waited.set(True)
+    try:
+        yield
+    finally:
+        _waited.reset(t)
+
+
 _first_run = contextvars.ContextVar("llm_first_run", default=None)
 
 
 @contextlib.contextmanager
 def first_run():
     """A listener's first setup. On the key its calls are counted apart ("key:first"), against first_run_allowance over
-    30 days rather than the listener's day, so joining doesn't stop halfway or leave them unable to ask that evening."""
+    30 days rather than the listener's day, so joining doesn't stop halfway or leave them short that evening. One that
+    has used its allowance up goes on from the listener's days, like anything else."""
     t = _first_run.set({"songs": 0})
     try:
         yield
@@ -139,22 +158,35 @@ def unavailable(uid: str | None = None) -> str | None:
         return i18n.tr("Mac 不在线（睡着或关机了）", i18n.of(uid))
     if src == "key" and KEYS and _key() is None:
         return _no_credit(uid)
-    if src == "key" and not owner:   # the owner's calls are theirs, outside the pool shared with listeners
-        if pool_spent(30) >= POOL_USD:
-            return i18n.tr("这个月大家共用的 Claude 额度用完了，过几天会恢复", i18n.of(uid))
-        if _background.get() and pool_spent(1) >= 2 * POOL_USD / 30:
-            return i18n.tr("今天大家共用的 Claude 额度到了上限，明天再挑", i18n.of(uid))
-        if uid == store.CARDS:
-            if spent(uid, days=1) >= CARD_DAILY_USD:
-                return i18n.tr("今天起名字的额度用完了，明天再来起名", i18n.of(uid))
-        elif (r := _first_run.get()) is not None:
-            if first_run_left(uid, r["songs"]) <= 0:
-                return i18n.tr("第一次准备用完了它的 Claude 额度；额度按 30 天计算，过些天再试", i18n.of(uid))
-        elif spent(uid, days=1, source="key") >= DAILY_USD:
-            return i18n.tr("你今天的 Claude 额度用完了，明天再来", i18n.of(uid))
+    if src == "key" and not owner and (why := _over(uid)) and not _light(uid):   # the owner's calls are theirs, outside the pool
+        return i18n.tr(why, i18n.of(uid))
     if HOSTED and owner and spent(uid, days=1) >= OWNER_DAILY_USD:
         return i18n.tr("今天的 Claude 额度（${cap}）用完了，明天再来", i18n.of(uid), cap=f"{OWNER_DAILY_USD:g}")
     return None
+
+
+def _over(uid: str) -> str | None:
+    """Why the budget for the good model is used up for this listener now, or None."""
+    if pool_spent(30) >= POOL_USD * (1 - LIGHT_SHARE):
+        return "这个月的 Claude 预算用完了"
+    if _background.get() and pool_spent(1) >= 2 * POOL_USD / 30:
+        return "今天的 Claude 预算用完了"
+    if uid == store.CARDS:
+        return "今天起不了更多名字了" if spent(uid, days=1) >= CARD_DAILY_USD or spent(uid, days=30) >= POOL_USD / 2 else None
+    if _first_paid(uid):
+        return None
+    return "这位听众今天的 Claude 预算用完了" if spent(uid, days=1, source="key") >= DAILY_USD else None
+
+
+def _first_paid(uid: str) -> bool:
+    """A first setup, and its own allowance still pays for it."""
+    return (r := _first_run.get()) is not None and first_run_left(uid, r["songs"]) > 0
+
+
+def _light(uid: str) -> bool:
+    """Whether the lightest model may answer now that the budget for the good one is used up."""
+    return (_waited.get() and not _background.get() and uid != store.CARDS and pool_spent(30) < POOL_USD
+            and spent(uid, days=1, source="key:light") < LIGHT_DAILY_USD)
 
 
 def require(uid: str | None = None) -> None:
@@ -169,8 +201,8 @@ def left(uid: str | None = None) -> float | None:
     uid = uid or store.uid()
     if source(uid) != "key" or uid == store.OWNER:
         return None
-    if (r := _first_run.get()) is not None:
-        room = first_run_left(uid, r["songs"])
+    if _first_paid(uid):
+        room = first_run_left(uid, _first_run.get()["songs"])
     else:
         room = DAILY_USD - spent(uid, days=1, source="key")
     return room * (2 if _background.get() else 1)
@@ -190,7 +222,10 @@ def call(prompt: str, system: str, schema: dict, model: str = "sonnet", timeout:
     require(uid)
     src = source(uid)
     owner = uid == store.OWNER
-    if src == "key" and not owner:
+    tally = _tally(uid, src)
+    if tally == "key:light":
+        model = "haiku"
+    elif src == "key" and not owner:
         model = KEY_MODEL[model]
     # the owner asked for the best picks whatever they cost (2026-10-27): more thinking on their own calls
     effort = effort or ("high" if owner else "medium")
@@ -207,19 +242,21 @@ def call(prompt: str, system: str, schema: dict, model: str = "sonnet", timeout:
             out = run_here(prompt, system, schema, model, timeout, retries, env=_env(src))
     except NoClaude as e:
         if e.usd:
-            _record(uid, _tally(uid, src), e.usd)
+            _record(uid, tally, e.usd)
         raise
     except LLMError as e:
-        _record(uid, _tally(uid, src), e.usd)
+        _record(uid, tally, e.usd)
         raise
-    _record(uid, _tally(uid, src), out.get("usd") or 0, out.get("tok"))
+    _record(uid, tally, out.get("usd") or 0, out.get("tok"))
     return out["data"]
 
 
 def _tally(uid: str, src: str) -> str:
     if src == "key" and uid == store.OWNER:
         return "key:owner"   # not the listeners' pool (pool_spent)
-    return "key:first" if src == "key" and _first_run.get() is not None else src
+    if src == "key" and _over(uid) and _light(uid):
+        return "key:light"
+    return "key:first" if src == "key" and _first_paid(uid) else src
 
 
 def _env(src: str) -> dict | None:
@@ -452,7 +489,7 @@ def spent(uid: str, days: int = 7, source: str | None = None) -> float:
 
 def pool_spent(days: int) -> float:
     since = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
-    return store.db().execute("select coalesce(sum(usd), 0) from usage where source in ('key', 'key:first') and day>=?",
+    return store.db().execute("select coalesce(sum(usd), 0) from usage where source in ('key', 'key:first', 'key:light') and day>=?",
                               (since,)).fetchone()[0]
 
 

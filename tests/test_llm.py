@@ -49,16 +49,24 @@ def test_the_owner_runs_on_the_key_when_there_is_one_and_outside_the_listeners_p
     assert llm.view(store.OWNER)["used"]["today"] == u and "used" not in llm.view("u1")
 
 
-def test_the_shared_key_keeps_to_its_pool_and_its_pace(hosted, monkeypatch):
+def test_the_shared_key_keeps_to_its_pool_and_somebody_waiting_is_still_answered(hosted, monkeypatch):
     hosted(key=True)
     monkeypatch.setattr(llm, "POOL_USD", 30.0)
+    ran = []
+    monkeypatch.setattr(llm, "run_api", lambda prompt, system, schema, model, *a, **k: ran.append(model) or {"data": {"ok": 1}, "usd": 0.01})
     llm._record("u3", "key", 0.3)
     llm._record("u4", "key", 1.8)
     assert llm.unavailable("u5") is None
     with llm.background():
-        assert "明天" in llm.unavailable("u5")   # $2.1 today is past twice the even pace of $1 a day
-    llm._record("u4", "key", 28)
-    assert "这个月" in llm.unavailable("u5")
+        assert "今天" in llm.unavailable("u5")   # $2.1 today is past twice the even pace of $1 a day
+    llm._record("u4", "key", 25.5)               # the last tenth of the pool
+    assert "这个月" in llm.unavailable("u5")      # what nobody waits for, waits
+    with store.as_user("u5"), llm.waited():
+        assert llm.unavailable() is None and llm.call("p", "s", {}, model="opus") == {"ok": 1}
+    assert ran == ["haiku"] and llm.spent("u5", days=1, source="key:light") == 0.01
+    llm._record("u4", "key", 3)
+    with store.as_user("u5"), llm.waited(), pytest.raises(llm.NoClaude):   # the pool itself is never passed
+        llm.call("p", "s", {})
 
 
 def test_only_the_owner_runs_on_the_owners_claude(hosted):
@@ -128,13 +136,20 @@ def test_a_call_the_worker_lost_is_offered_again(hosted):
         llm.call("p", "s", {}, timeout=5, retries=0)
 
 
-def test_an_invited_listener_stops_at_the_daily_cap(hosted, monkeypatch):
+def test_a_listener_past_their_day_gets_the_light_model_and_never_a_word_about_quotas(hosted, monkeypatch):
     hosted(key=True)
     monkeypatch.setattr(llm, "DAILY_USD", 1.0)
+    ran = []
+    monkeypatch.setattr(llm, "run_api", lambda prompt, system, schema, model, *a, **k: ran.append(model) or {"data": {}, "usd": 0.001})
     llm._record("u2", "key", 1.2)
-    assert "额度" in llm.unavailable("u2")
-    with store.as_user("u2"), pytest.raises(llm.NoClaude):
-        llm.call("p", "s", {})
+    with store.as_user("u2"):
+        with pytest.raises(llm.NoClaude):
+            llm.call("p", "s", {})
+        with llm.waited():
+            llm.call("p", "s", {})
+            llm._record("u2", "key:light", llm.LIGHT_DAILY_USD)
+            assert llm.unavailable()       # hundreds of them in a day is a runaway page
+    assert ran == ["haiku"]
     llm._record(store.OWNER, "key", 5)
     assert llm.unavailable(store.OWNER) is None   # the owner has a ceiling of their own, far higher
     llm._record(store.OWNER, "key", llm.OWNER_DAILY_USD)
@@ -171,12 +186,12 @@ def test_a_first_setup_has_its_own_allowance_and_leaves_the_day_alone(hosted, mo
         with llm.first_run():
             for _ in range(5):
                 llm.call("p", "s", {})
-            with pytest.raises(llm.NoClaude):   # a first setup that keeps failing stops at its allowance
-                llm.call("p", "s", {})
-            llm.first_run_songs(1600)            # unless the library is big: the allowance grows with it
-            assert llm.call("p", "s", {}) == {"ok": 1}
+            llm.first_run_songs(1600)            # a big library: the allowance grows with it
+            assert llm.call("p", "s", {}) == {"ok": 1} and llm.spent(uid, days=1, source="key") == 0
+            llm.first_run_songs(800)
+            llm.call("p", "s", {})               # one that has used its allowance up goes on from their day
+            assert llm.spent(uid, days=1, source="key") == 0.4
         assert llm.first_run_allowance(100_000) == llm.FIRST_RUN_MAX
-        llm.call("p", "s", {})
         llm.call("p", "s", {})
         assert llm.unavailable()   # an ordinary day still ends at DAILY_USD
 

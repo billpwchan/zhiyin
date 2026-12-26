@@ -55,10 +55,20 @@ def test_a_hidden_or_short_list_says_why(monkeypatch):
     with pytest.raises(netease.Unreadable) as e:
         netease.likes("https://music.163.com/playlist?id=1")
     assert e.value.why == "private"
-    _fake(monkeypatch, 12)
+    _fake(monkeypatch, 0)
     with pytest.raises(netease.Unreadable) as e:
         netease.likes("https://music.163.com/playlist?id=1")
-    assert (e.value.why, e.value.n) == ("few", 12)
+    assert e.value.why == "few"
+
+
+def test_a_list_of_any_length_is_read_and_drawn(monkeypatch):
+    for n in (1, 2, 5, 12):
+        _fake(monkeypatch, n)
+        got = netease.likes("https://music.163.com/playlist?id=1")
+        assert len(got["tracks"]) == n
+        monkeypatch.setattr(cards, "verdict", lambda *a, **k: ("一", "roast"))
+        rec = cards.make(f"https://music.163.com/playlist?id={990 + n}", "zh-Hans")
+        assert rec["n"] == n and rec["label"] == "一" and rec["list"] == f"https://music.163.com/playlist?id={990 + n}"
 
 
 def _fake_owner(monkeypatch, liked: int, liked_code=200, own=((88, "通勤路上", 45), (89, "睡前", 30))):
@@ -92,27 +102,26 @@ def test_a_card_from_hidden_likes_is_drawn_from_their_own_longest_public_playlis
     with pytest.raises(netease.Unreadable) as e:   # stations go by what was pasted, never a list they didn't pick
         netease.likes(shared)
     assert e.value.why == "private"
-    got = netease.likes(shared, fallback=True)
+    got = netease.likes(shared, card=True)
     assert got["key"] == "163:88" and got["total"] == 45 and got["via"] == {"why": "private", "name": "通勤路上"}
     assert got["user"] == 5
-    got = netease.likes("https://music.163.com/#/user/home?id=5", fallback=True)   # the profile link: no liked list in sight
+    got = netease.likes("https://music.163.com/#/user/home?id=5", card=True)   # the profile link: no liked list in sight
     assert got["key"] == "163:88" and got["via"]["why"] == "private"
     with pytest.raises(netease.Unreadable) as e:   # a hidden list with no sharer named: nothing to fall back on
-        netease.likes("https://music.163.com/playlist?id=77", fallback=True)
+        netease.likes("https://music.163.com/playlist?id=77", card=True)
     assert e.value.why == "private"
 
 
 def test_short_likes_fall_back_but_a_short_list_they_chose_does_not(monkeypatch):
     _fake_owner(monkeypatch, 12)
-    got = netease.likes("https://y.music.163.com/m/playlist?id=77&userid=5", fallback=True)
+    got = netease.likes("https://y.music.163.com/m/playlist?id=77&userid=5", card=True)
     assert got["key"] == "163:88" and got["via"] == {"why": "few", "name": "通勤路上"}
     _fake_owner(monkeypatch, 40, own=((88, "通勤路上", 12), (89, "睡前", 45)))
-    with pytest.raises(netease.Unreadable) as e:
-        netease.likes("https://y.music.163.com/m/playlist?id=88&userid=5", fallback=True)
-    assert (e.value.why, e.value.n) == ("few", 12)
+    got = netease.likes("https://y.music.163.com/m/playlist?id=88&userid=5", card=True)
+    assert got["key"] == "163:88" and got["total"] == 12 and got["via"] is None
     _fake_owner(monkeypatch, 40, liked_code=401, own=())
     with pytest.raises(netease.Unreadable) as e:   # nothing public of their own either
-        netease.likes("https://music.163.com/#/user/home?id=5", fallback=True)
+        netease.likes("https://music.163.com/#/user/home?id=5", card=True)
     assert e.value.why == "private"
 
 
@@ -122,7 +131,7 @@ def test_a_fallback_that_fails_reports_the_list_they_pasted(monkeypatch):
     real = netease._get
     monkeypatch.setattr(netease, "_get", lambda c, path, **p: {"code": 404} if p.get("id") == 88 else real(c, path, **p))
     with pytest.raises(netease.Unreadable) as e:
-        netease.likes("https://music.163.com/#/user/home?id=5", fallback=True)
+        netease.likes("https://music.163.com/#/user/home?id=5", card=True)
     assert e.value.why == "private"
 
 def test_a_netease_record_is_laid_out_like_a_new_listeners(monkeypatch):
@@ -211,7 +220,7 @@ def test_qq_likes_come_newest_first_from_every_page_with_dates_no_earlier_than_t
 
 def test_a_hidden_short_or_missing_qq_list_says_why(monkeypatch):
     link = "https://y.qq.com/n/ryqq/playlist/7256912512"
-    for songs, title, total, why in (([], "歌单被主人设为隐私", 63, "private"), ([_qsong(i) for i in range(5)], "我喜欢", None, "few"),
+    for songs, title, total, why in (([], "歌单被主人设为隐私", 63, "private"), ([], "我喜欢", None, "few"),
                                      ([], "", 0, "link")):
         _qfake(monkeypatch, songs, title, total)
         with pytest.raises(netease.Unreadable) as e:
@@ -315,7 +324,7 @@ def test_a_card_drawn_from_another_list_says_which(monkeypatch):
     r = c.post("/api/card/make", json={"link": "https://y.music.163.com/m/playlist?id=77&userid=5"})
     assert r.status_code == 200, r.text
     assert r.json()["via"] == {"why": "private", "name": "通勤路上"} and r.json()["n"] == 45
-    assert cards.unsign(r.json()["follow"])["key"] == "163:88"   # stations would follow the list the card shows
+    assert r.json()["list"] == "https://music.163.com/playlist?id=88"   # an account from it follows the list the card shows
 
 
 def test_a_picture_gets_an_address_for_a_while_and_only_a_card_sized_one(monkeypatch):
@@ -372,7 +381,7 @@ def test_every_card_carries_a_qr_code_back_to_the_maker():
     assert len(d["rows"]) >= 21 and {len(r) for r in d["rows"]} == {len(d["rows"])} and set("".join(d["rows"])) == {"0", "1"}
 
 
-def test_a_name_for_a_playlist_is_kept_for_the_day_and_tries_are_counted(monkeypatch):
+def test_a_name_for_a_playlist_is_kept_for_the_day_and_a_new_one_is_a_press_away(monkeypatch):
     _fake(monkeypatch, 30)
     names = iter(["一", "二", "三", "四"])
     monkeypatch.setattr(cards, "verdict", lambda *a, **k: (next(names), "roast"))
@@ -381,8 +390,7 @@ def test_a_name_for_a_playlist_is_kept_for_the_day_and_tries_are_counted(monkeyp
     assert cards.make(link, "zh-Hans")["label"] == "一"           # the same list again: no new call
     assert cards.make(link, "zh-Hans", again=True)["label"] == "二"
     assert cards.make(link, "zh-Hans", again=True)["label"] == "三"
-    last = cards.make(link, "zh-Hans", again=True)
-    assert last["label"] == "三" and last["why"]                   # three names a day for one list
+    assert cards.make(link, "zh-Hans", again=True)["label"] == "四" and cards.NAMES_A_DAY >= 20   # nobody rolls that often
 
 
 def test_a_name_kept_from_before_roasts_is_written_again_with_one(monkeypatch):
@@ -459,12 +467,11 @@ def test_qq_covers_pass_through_only_as_covers_and_on_each_visitors_own_allowanc
         assert not ytm.passed(bad)
         with pytest.raises(ValueError):
             ytm.cover_bytes(bad)
-    monkeypatch.setattr(server, "_passed", {})
+    monkeypatch.setattr(server, "_rates", {})
     monkeypatch.setattr(server, "PASS_PER_IP", 3)
-    shared = list(server._sample_fetched["img"])
     assert [server._sample_may_fetch("/api/img", {"u": u}, "1.1.1.1") for _ in range(4)] == [True, True, True, False]
     assert server._sample_may_fetch("/api/img", {"u": u}, "2.2.2.2")   # another visitor's record isn't held up
-    assert server._sample_fetched["img"] == shared                       # nor anyone's YouTube covers
+    assert "img" not in server._rates                                    # nor anyone's YouTube covers
 
 
 def _qq_profile(monkeypatch):

@@ -190,9 +190,9 @@ def listen(built, taste_args, log, itunes_budget=None, text=None, orders=None):
             # mellow Mandopop into the jazz lane. For the weekly edition it only vetoes near-copies of refused sounds.
             keep = {c["vid"]: c for c in pre if not (c.get("audio") and c["audio"]["neg"] > taste.NEG_FLOOR)}
             order = (orders or {}).get(lane["key"])
-            out.append((lane, seeds, g, candidates.shortlist(lane, keep, k=EDITOR_K[order is not None], order=order)))
+            out.append((lane, seeds, g, candidates.shortlist(lane, keep, k=48 if text else EDITOR_K[order is not None], order=order)))
         else:
-            out.append((lane, seeds, g, taste.select(lane, taste.rank(lane, pre, text_vec=tv))))
+            out.append((lane, seeds, g, taste.select(lane, taste.rank(lane, pre, text_vec=tv), k=48)))
     return out, t
 
 

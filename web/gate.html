@@ -18,11 +18,9 @@ const G = __GATE__;
 applyLang();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const errors = {
-  unknown: G.join === 'invite' ? t('这个 Google 账号还没有加入知音。第一次来，请先打开收到的邀请链接。') : t('这个 Google 账号还没有加入知音。'),
+  unknown: t('这个 Google 账号还没有加入知音。第一次来，请先打开收到的邀请链接。'),
   expired: t('这个邀请链接已经失效了。找邀请你的人要一个新的。'),
   cancelled: t('没有登录，可以再试一次。'),
-  full: t('名额暂时满了，已经帮你登记。空出位置后，用同一个 Google 账号再来就能直接进。'),
-  noscope: t('知音要读取你在 YouTube 上点过的喜欢，才能为你挑歌。再试一次时，在 Google 的页面上勾选 YouTube 那一项。'),
 };
 const el = document.getElementById('gate');
 const MARK = `<div class="mark" role="img" aria-label="${t('知音')}"><svg class="lg" viewBox="8 26 84 52" aria-hidden="true"><path d="M14 70 C21 70 26 36 37 36 C48 36 49 70 61 70 C75 70 86 62 86 49 C86 37 77 30 67 33"/><circle cx="69" cy="52" r="7"/></svg><span class="wm-t">${t('知音')}</span></div>`;
@@ -55,26 +53,13 @@ if (G.mode === 'switch') {
     try { await navigator.clipboard.writeText(G.url); e.target.textContent = t('已复制'); } catch { input.focus(); input.select(); }
   };
 } else {
-  // open: anyone may join with Google; a Google account that isn't in yet gets the join button in place of sign-in
-  const open = G.join === 'open';
-  const retry = G.error === 'unknown' || G.error === 'noscope';
-  const main = open && retry
-    ? `<a class="btn" href="/auth/google/start?mode=join">${G_LOGO}${t('用 Google 继续')}</a>`
-    : `<a class="btn" href="/auth/google/start?mode=login">${G_LOGO}${t('用 Google 登录')}</a>`;
-  const pitch = t('知音从你在 YouTube Music 的喜欢出发，每周为你挑几组没听过、但大概会喜欢的歌。')
-    + (G.join === 'invite' ? t('需要邀请才能进来。') : '');
-  const note = open && retry ? ''
-    : open ? `${t('第一次来？')}<a href="/auth/google/start?mode=join">${t('用 Google 加入')}</a>`
-    : t('已经连接过 YouTube Music 的话，用同一个 Google 账号登录。');
-  const sample = G.sample ? `<a class="tb" href="/">${t('先听听示例')}</a>` : '';
+  const start = G.sample ? `<a class="tb" href="/">${G.open ? t('从你喜欢过的歌开始') : t('先听听示例')}</a>` : '';
   el.innerHTML = `${MARK}
-    <h1>${t('一个私人的推荐电台')}</h1>
-    <p>${pitch}</p>
-    ${G.google && open ? `<p class="gate-note">${t('继续即表示同意：知音会把从 Google 读取的歌名、歌手、喜欢时间等音乐偏好发给 Anthropic（Claude），用来为你挑歌。')}</p>` : ''}
+    <h1>${t('登录知音')}</h1>
     ${G.error ? `<p class="gate-err">${esc(errors[G.error] || G.error)}</p>` : ''}
-    ${open && retry && !G.verified ? `<p class="gate-note">${t('Google 会先提示「尚未验证此应用」，因为知音还在 Google 的审核中：点「高级」，再点「转至…（不安全）」；下一页记得勾上 YouTube。')}</p>` : ''}
-    ${G.google ? `<div class="gate-acts">${main}${sample}</div>${note ? `<p class="gate-note">${note}</p>` : ''}`
-      : sample ? `<div class="gate-acts">${sample}</div>` : ''}
+    ${G.open ? '' : `<p>${t('现在只能通过朋友的邀请加入')}</p>`}
+    <div class="gate-acts">${G.google ? `<a class="btn" href="/auth/google/start?mode=login">${G_LOGO}${t('用 Google 登录')}</a>` : ''}${start}</div>
+    ${G.open && G.sample ? `<p class="gate-note">${t('以前没有连 Google 的账号，用当时留下的登录链接回来。')}</p>` : ''}
     <p class="gate-note"><a href="/privacy">${t('知音怎么用你的数据')}</a></p>${langs}`;
 }
 </script>

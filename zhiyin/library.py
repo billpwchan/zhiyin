@@ -55,6 +55,88 @@ def sync_from_account() -> list[dict]:
     return out
 
 
+PARTIAL_N = 25   # songs matched between one look at a first import and the next
+
+
+class _Growing:
+    """A first import shows itself as it goes: the songs matched so far can be played while the rest are looked up.
+    It is read again from the start if it is cut off (`partial`); what was looked up is cached."""
+
+    def __init__(self, on: bool, lib: dict, total: int):
+        self.on, self.lib, self.total, self.n, self.got = on, lib, total, 0, {}
+
+    def add(self, i: int, rec: dict | None) -> None:
+        self.n += 1
+        if rec:
+            self.got[i] = rec
+        if self.on and (self.n % PARTIAL_N == 0 or self.n == 8):
+            seen, recs = set(), []
+            for _, r in sorted(self.got.copy().items()):
+                if r["vid"] not in seen:
+                    seen.add(r["vid"])
+                    recs.append({**r, "rank": len(recs)})
+            store.write_json(store.LIBRARY, {**self.lib, "tracks": recs + self.lib.get("tracks", []), "partial": [self.n, self.total]})
+
+
+def _whole() -> dict:
+    """The library as last read to the end."""
+    lib = store.read_json(store.LIBRARY) or {}
+    if lib.pop("partial", None):
+        lib["tracks"] = [t for t in lib["tracks"] if t.get("source") == "here"]
+    return lib
+
+
+def progress() -> list[int] | None:
+    """[looked up, in all] while a first import runs."""
+    return (store.read_json(store.LIBRARY) or {}).get("partial")
+
+
+def adopt() -> int:
+    """Songs they liked here become part of the library, for whoever's likes don't come back from YouTube by
+    themselves: from then on they count like any other like."""
+    lib = _whole()
+    recs = lib.get("tracks", [])
+    have = {t[k] for t in recs for k in ("vid", "mv", "ll") if t.get(k)}
+    keys = {(song_key(t["title"]), fold(t["artists"][0]["name"]) if t["artists"] else "") for t in recs}
+    added = []
+    for r in store.db().execute("select vid, title, artist, artist_id, ts from feedback where uid=? and action='like' order by ts desc", (store.uid(),)):
+        if r["vid"] in have:
+            continue
+        t = ytm.track(r["vid"]) or {"title": r["title"] or "", "artists": [{"name": r["artist"], "id": r["artist_id"]}] if r["artist"] else [], "type": "UGC"}
+        key = (song_key(t["title"]), fold(t["artists"][0]["name"]) if t["artists"] else "")
+        if not t["title"] or key in keys:
+            continue
+        keys.add(key)
+        added.append({**_record(0, r["vid"], t["type"] or "UGC", t["title"], t["artists"], t.get("album"), t.get("dur"), "here"),
+                      "liked_est": time.strftime("%Y-%m-%d", time.localtime(r["ts"]))})
+    if added:
+        base = min((t["rank"] for t in recs), default=len(added))
+        for j, r in enumerate(added):
+            r["rank"] = base - len(added) + j
+        recs = sorted(added + recs, key=lambda t: t["rank"])
+        store.write_json(store.LIBRARY, {**lib, "synced": lib.get("synced") or store.now(), "tracks": recs})
+    return len(added)
+
+
+def drop(source: str) -> int:
+    """Every song that came from one place leaves (their YouTube connection ended, or can't be read any more)."""
+    lib = _whole()
+    keep = [t for t in lib.get("tracks", []) if t.get("source") != source]
+    n = len(lib.get("tracks", [])) - len(keep)
+    if n:
+        store.write_json(store.LIBRARY, {**{k: v for k, v in lib.items() if source != "google" or k != "google_since"}, "tracks": keep})
+    return n
+
+
+def rerank() -> None:
+    """Newest first by when each was liked, after likes from a second place joined in bulk. Only before a new profile
+    is made: ranks are how a profile names songs."""
+    lib = _whole()
+    recs = sorted(lib.get("tracks", []), key=lambda t: t["rank"])
+    recs.sort(key=lambda t: t.get("liked_est") or "", reverse=True)
+    store.write_json(store.LIBRARY, {**lib, "tracks": [{**t, "rank": i} for i, t in enumerate(recs)]})
+
+
 def counterpart(title: str, names: list[str], dur: int) -> dict | None:
     """The audio track of the same recording, when YouTube Music has one."""
     from .lyrics import _score
@@ -147,9 +229,9 @@ def sync_from_google(log=print, glimpsed=None) -> dict:
     minutes it takes to match each one to its song, so the record can be drawn while that runs; then `glimpsed()`."""
     from . import google
     uid = store.uid()
-    lib = store.read_json(store.LIBRARY) or {}
+    lib = _whole()
     recs = lib.get("tracks", [])
-    first = not recs
+    first = not lib.get("google_since") and not any(t.get("source") in ("google", "snapshot", "account") for t in recs)
     items = google.likes(uid, log=log)
     ll_ids = {it["vid"] for it in items}
     have_ids = {t[k] for t in recs for k in ("vid", "mv", "ll") if t.get(k)}
@@ -180,16 +262,17 @@ def sync_from_google(log=print, glimpsed=None) -> dict:
         store.write_json(store.GLIMPSE, {"at": store.now(), "songs": songs})
         if glimpsed:
             glimpsed()
-    done = [0]
+    grow = _Growing(first, lib, len(music))
 
-    def resolve(it):
+    def resolve(x):
+        i, it = x
         r = _from_like(it, info[it["vid"]])
-        done[0] += 1
-        if done[0] % 20 == 0:
-            log(i18n.tr("整理歌曲 {d} / {n}", d=done[0], n=len(music)))
+        grow.add(i, r and {**r, "liked_est": (it["at"] or "")[:10] or None})
+        if grow.n % 20 == 0:
+            log(i18n.tr("整理歌曲 {d} / {n}", d=grow.n, n=len(music)))
         return r
     with store.Pool(6) as ex:
-        resolved = list(ex.map(resolve, music))
+        resolved = list(ex.map(resolve, enumerate(music)))
     added = []
     for it, r in zip(music, resolved):
         key = (song_key(r["title"]), fold(r["artists"][0]["name"]) if r["artists"] else "")
@@ -252,10 +335,9 @@ def app_of(link: str) -> str:
     return "qq" if qqmusic.ours(link) else "163"
 
 
-def app_likes(link: str, fallback: bool = False) -> dict:
-    """`fallback`: a card may be drawn from another public list of theirs when their likes can't be (netease.likes)."""
-    app = app_of(link)
-    return netease.likes(link, fallback=True) if fallback and app == "163" else APPS[app].likes(link)
+def app_likes(link: str, card: bool = False) -> dict:
+    """The songs of a pasted NetEase or QQ Music link; `card`: as many as it shows, from another list if need be."""
+    return APPS[app_of(link)].likes(link, card)
 
 
 def page_of(link: str) -> str:
@@ -344,9 +426,9 @@ def sync_from_app(link: str, log=print, glimpsed=None, got: dict | None = None) 
     """The listener's NetEase or QQ Music likes, as YouTube Music songs: the stations are built and played from
     YouTube's catalogue. A like with no match there is kept aside (`unmatched`) so it is never recommended back to
     them. Ranks never move, as in sync_from_google; a song they unliked in the app leaves."""
-    lib = store.read_json(store.LIBRARY) or {}
+    lib = _whole()
     recs = lib.get("tracks", [])
-    first = not recs
+    first = not any(t.get("ne") for t in recs)
     got = got or app_likes(link)
     app = got["key"].split(":", 1)[0]
     ne_tracks = got["tracks"]
@@ -361,19 +443,26 @@ def sync_from_app(link: str, log=print, glimpsed=None, got: dict | None = None) 
     have = {t["ne"] for t in recs if t.get("ne")}
     todo = [t for t in ne_tracks if t["ne"] not in have]
     log(i18n.tr("在 YouTube Music 上找 {n} 首歌", n=len(todo)))
-    done = [0]
+    grow = _Growing(first, lib, len(todo))
 
-    def find(t):
+    def record(t, h):
+        r = _record(0, h["vid"], h["type"] or "ATV", h["title"], h["artists"], h.get("album"), h.get("dur") or t["dur"], app)
+        return {**r, "liked_est": t["liked_est"], "ne": t["ne"], "ne_title": t["title"],
+                "ne_artists": [a["name"] for a in t["artists"]], "released": t.get("released")}
+
+    def find(x):
+        i, t = x
         h = match_app(t)
         # kept aside under every name of its artist, so YouTube Music's spelling of it is recognised too
         aka = [] if h else _aliases(t, 1)
-        done[0] += 1
-        if done[0] % 20 == 0:
-            log(i18n.tr("整理歌曲 {d} / {n}", d=done[0], n=len(todo)))
+        grow.add(i, record(t, h) if h else None)
+        if grow.n % 20 == 0:
+            log(i18n.tr("整理歌曲 {d} / {n}", d=grow.n, n=len(todo)))
         return h, aka
     with store.Pool(6) as ex:
-        found = list(ex.map(find, todo))
+        found = list(ex.map(find, enumerate(todo)))
     have_ids = {t[k] for t in recs for k in ("vid", "mv", "ll") if t.get(k)}
+    elsewhere = {(song_key(t["title"]), fold(t["artists"][0]["name"])) for t in recs if not t.get("ne") and t["artists"]}
     added, unmatched = [], []
     for t, (h, aka) in zip(todo, found):
         if not h:
@@ -382,10 +471,10 @@ def sync_from_app(link: str, log=print, glimpsed=None, got: dict | None = None) 
             continue
         if h["vid"] in have_ids:
             continue   # a second entry in the app for the same recording (a re-release, a duplicate upload)
+        if h["artists"] and (song_key(h["title"]), fold(h["artists"][0]["name"])) in elsewhere:
+            continue   # liked on YouTube or here too
         have_ids.add(h["vid"])
-        r = _record(0, h["vid"], h["type"] or "ATV", h["title"], h["artists"], h.get("album"), h.get("dur") or t["dur"], app)
-        added.append({**r, "liked_est": t["liked_est"], "ne": t["ne"], "ne_title": t["title"],
-                      "ne_artists": [a["name"] for a in t["artists"]], "released": t.get("released")})
+        added.append(record(t, h))
     base = min((t["rank"] for t in recs), default=len(added))
     for j, r in enumerate(added):  # added is newest first
         r["rank"] = base - len(added) + j

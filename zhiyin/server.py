@@ -35,20 +35,44 @@ WEB = store.ROOT / "web"
 # On the server every request needs a session; on the Mac everything is the owner's, as before accounts.
 AUTH = os.environ.get("ZHIYIN_AUTH") == "1"
 WORKER_TOKEN = os.environ.get("ZHIYIN_WORKER_TOKEN", "")
-MIN_LIKES = 20          # fewer liked songs than this can't define listening lanes yet
+MIN_LIKES = 20          # fewer liked songs than this can't define listening lanes yet: the rest of the app works from one
 LIKE_SYNC_H = 6
-# Open seats: people who may join with Google without an invite, so the shared Claude pool and the YouTube project's
-# user cap (100 while Google hasn't verified the app) hold. 0 keeps the server invite-only.
+# Anybody may join. The one wall is Google's: while it hasn't verified the app, 100 people in the project's lifetime can
+# let it read their YouTube. This many places are given out; past them (and with a NetEase or QQ Music list, or a few
+# songs picked here, at any time) people come in just the same. 0 keeps the server invite-only.
 SEATS = int(os.environ.get("ZHIYIN_SEATS", 0))
+VERIFIED = os.environ.get("ZHIYIN_GOOGLE_VERIFIED") == "1"
 SAMPLE_DIR = store.ROOT / "demo"
-SAMPLE_GETS = ("/api/state", "/api/mine", "/api/ear", "/api/jobs", "/api/img", "/api/more", "/api/lyrics")
-# Signed-out visitors reach YouTube and the lyrics sites through the server's one address, which every listener shares,
-# so what they make it fetch is capped per ten minutes, all of them together. Anything already cached is free.
-SAMPLE_FETCHES = {"img": 400, "lyrics": 60, "more": 30}
-_sample_fetched: dict[str, list[float]] = {k: [] for k in SAMPLE_FETCHES}
+SAMPLE_GETS = ("/api/home", "/api/near", "/api/state", "/api/mine", "/api/ear", "/api/jobs", "/api/img", "/api/more", "/api/lyrics",
+               "/api/catalog/search", "/api/catalog/fold", "/api/catalog/artist", "/api/catalog/album")
+# Signed-out visitors reach YouTube and the lyrics sites through the server's one address, which every listener shares.
+# What isn't cached is counted per ten minutes: (for one address, for all of them together). The first is more than
+# anybody listening gets through, the second is what leaves room for the listeners.
+SAMPLE_FETCHES = {"img": (1500, 4000), "lyrics": (150, 600), "more": (60, 200), "near": (60, 200), "search": (120, 300), "artist": (50, 120), "album": (120, 400)}
 # A QQ Music card's covers pass through uncached, one per album: each visitor's record gets its own allowance
 PASS_PER_IP = 3000
-_passed: dict[str, list[float]] = {}
+
+
+_rates: dict[str, dict[str, list[float]]] = {}
+
+
+def _within(what: str, who: str, most: int, span: float) -> bool:
+    """Counts one more of `what` by `who`; False once there were `most` within `span` seconds. These stand between the
+    server and a script: set each far past anything a person does, remembering that a school or a phone network can
+    put hundreds of people behind one address."""
+    now, seen = time.time(), _rates.setdefault(what, {})
+    if len(seen) > 5000:   # forget addresses gone quiet
+        for k in [k for k, v in seen.items() if not v or now - v[-1] > span]:
+            seen.pop(k, None)
+    mine = seen[who] = [t for t in seen.get(who, []) if now - t < span]
+    if len(mine) >= most:
+        return False
+    mine.append(now)
+    return True
+
+
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else ""
 
 
 def _sample_may_fetch(path: str, q, ip: str = "") -> bool:
@@ -59,21 +83,13 @@ def _sample_may_fetch(path: str, q, ip: str = "") -> bool:
         return True
     if kind == "lyrics" and q.get("t") and re.fullmatch(VID, q.get("vid", "")) and lyrics.cached(q["vid"]):
         return True
-    now = time.time()
-    if kind == "img" and ytm.passed(q.get("u", "")):
-        if len(_passed) > 2000:
-            for k in [k for k, v in _passed.items() if not v or now - v[-1] > 600]:
-                del _passed[k]
-        seen = _passed[ip] = [t for t in _passed.get(ip, []) if now - t < 600]
-        if len(seen) >= PASS_PER_IP:
-            return False
-        seen.append(now)
+    if (kind == "search" and ytm.cached("search", f"songs:{q.get('q', '').strip()}") is not None
+            or kind == "artist" and ytm.cached("artistall", q.get("id", "")) or kind == "album" and ytm.cached("album", q.get("id", ""))):
         return True
-    seen = _sample_fetched[kind] = [t for t in _sample_fetched[kind] if now - t < 600]
-    if len(seen) >= SAMPLE_FETCHES[kind]:
-        return False
-    seen.append(now)
-    return True
+    if kind == "img" and ytm.passed(q.get("u", "")):
+        return _within("pass", ip, PASS_PER_IP, 600)
+    one, everybody = SAMPLE_FETCHES[kind]
+    return _within(kind, ip, one, 600) and _within(kind, "*", everybody, 600)
 
 
 def _install_sample() -> bool:
@@ -92,12 +108,17 @@ def _install_sample() -> bool:
 SAMPLE_ON = [False]
 
 
+def _behind(fn):
+    ytm.behind.set(True)
+    fn()
+
+
 @asynccontextmanager
 async def _lifespan(_app):
     i18n.migrate()
     SAMPLE_ON[0] = AUTH and _install_sample()
     for fn in (_scheduler, _outbox_loop):
-        threading.Thread(target=fn, daemon=True).start()
+        threading.Thread(target=_behind, args=(fn,), daemon=True).start()
     yield
 
 
@@ -105,7 +126,7 @@ app = FastAPI(lifespan=_lifespan)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 OPEN = ("/login", "/privacy", "/about", "/lang", "/i/", "/auth/google/", "/auth/app", "/healthz", "/static/", "/api/worker/", "/c/",
-        "/api/card/")
+        "/api/card/", "/api/start", "/api/queue-link", "/player")
 # A YouTube video id. It names cache files, so nothing else gets through.
 VID = r"^[A-Za-z0-9_-]{1,64}$"
 Vid = Annotated[str, Field(pattern=VID)]
@@ -125,9 +146,9 @@ async def _who(request: Request, call_next):
         if request.url.path.startswith(OPEN) or request.url.path == "/api/event":
             return await call_next(request)
         path = request.url.path
-        if SAMPLE_ON[0] and request.method == "GET" and (path in ("/", "/card") or path in SAMPLE_GETS):
+        if SAMPLE_ON[0] and request.method == "GET" and (path in ("/", "/card", "/ear") or path in SAMPLE_GETS):
             # Someone not signed in tries the app as the sample listener, read-only, in their browser's language.
-            if not _sample_may_fetch(path, request.query_params, request.client.host if request.client else ""):
+            if not _sample_may_fetch(path, request.query_params, _ip(request)):
                 return JSONResponse({"detail": "busy"}, 429)
             lang = i18n.from_request(request)
             tu = store._uid.set(store.SAMPLE if lang == "en" else store.SAMPLE_ZH)
@@ -217,6 +238,7 @@ def _start(kind: str, fn):
             j["step"] = step
 
     def run():
+        ytm.behind.set(kind != "ask")
         if kind != "retell":   # what it writes stays in one language if the listener switches meanwhile
             i18n.pin()
         try:
@@ -306,6 +328,28 @@ def _auto_refresh(ed: dict | None):
             return
     try:
         _start("refresh", lambda log: edition.build(log=log, only=only) and None)
+        accounts.set_prefs(store.uid(), refilled=time.time())
+    except HTTPException:
+        pass
+
+
+LOW_PICKS = 6    # a kind of music with fewer songs left to meet than this gets new ones before the week is out
+REFILL_H = 20
+
+
+def _top_up(ed: dict | None) -> None:
+    """Somebody who listens a lot shouldn't wait for next week's edition: the kinds they have nearly used up are picked
+    again, once a day at most."""
+    if not ed or not store.read_json(store.PROFILE) or time.time() - accounts.prefs().get("refilled", 0) < REFILL_H * 3600 or llm.unavailable():
+        return
+    con, uid = store.db(), store.uid()
+    met = {r["vid"] for r in con.execute("select vid from plays where uid=? and test=0 union select vid from feedback where uid=?", (uid, uid))}
+    low = {l["key"] for l in ed["lanes"] if sum(p["vid"] not in met for p in l["picks"] + l.get("reserve", [])) < LOW_PICKS}
+    if not low:
+        return
+    try:
+        _start("refresh", lambda log: edition.build(log=log, only=low) and None)
+        accounts.set_prefs(uid, refilled=time.time())
     except HTTPException:
         pass
 
@@ -326,27 +370,51 @@ def _app_likes(uid: str | None = None) -> str | None:
     return (accounts.prefs(uid).get("netease") or {}).get("link")
 
 
+def _youtube(uid: str | None = None) -> bool:
+    """Whether their likes on YouTube can be read."""
+    return google.configured() and google.connected(uid or store.uid())
+
+
 def _can_read(u: dict) -> bool:
-    return bool((u["prefs"].get("netease") or {}).get("link")) or (google.configured() and google.connected(u["id"]))
+    """Whether their likes are kept somewhere that can be read again."""
+    return bool((u["prefs"].get("netease") or {}).get("link")) or _youtube(u["id"])
+
+
+def _hearts_stay(uid: str) -> bool:
+    """Songs they like here don't come back from YouTube by themselves: nothing writes them there."""
+    return not (_youtube(uid) and google.writes_back(uid) and accounts.prefs(uid).get("sync_likes") is not False)
 
 
 def _read_likes(log, glimpsed=None, got: dict | None = None) -> dict:
-    ne = _app_likes()
+    """Their likes, from each place they keep them: NetEase or QQ Music, YouTube, and the hearts given here."""
+    uid, ne, r = store.uid(), _app_likes(), {}
     if ne:
         r = library.sync_from_app(ne, log=log, glimpsed=glimpsed, got=got)
         # the list itself from now on, not the share text or short link it was found through
-        accounts.set_prefs(store.uid(), netease={"link": library.app_link(r["key"]), "key": r["key"], "n": r["videos"],
-                                                 "unmatched": r["unmatched"]})
-    else:
-        r = library.sync_from_google(log=log, glimpsed=glimpsed) if glimpsed else library.sync_from_google(log=log)
-    signals.read_lists(log=log, force=r.get("first", False))
+        accounts.set_prefs(uid, netease={"link": library.app_link(r["key"]), "key": r["key"], "n": r["videos"], "unmatched": r["unmatched"]})
+    if _youtube(uid):
+        try:
+            g = library.sync_from_google(log=log, glimpsed=None if ne else glimpsed)
+            accounts.set_prefs(uid, yt_read=time.time())
+            r = {**g, "added": g["added"] + r.get("added", 0), "first": g["first"] or r.get("first", False)} if r else g
+        except Exception:
+            if not ne:
+                raise
+            traceback.print_exc()   # the other half of their likes still counts
+    if _hearts_stay(uid):
+        r["added"] = r.get("added", 0) + library.adopt()
+    if ne and _youtube(uid) and r.get("first") and not store.read_json(store.PROFILE):
+        library.rerank()
+    r["songs"] = sum(1 for t in library.load() if not t["long"])
+    if ne or _youtube(uid):
+        signals.read_lists(log=log, force=r.get("first", False))
     return r
 
 
 def _sync_likes(log):
     r = _read_likes(log)
     accounts.set_prefs(store.uid(), synced=time.time(), last_sync=r)   # the read worked, whatever follows
-    if not _app_likes():
+    if _youtube():
         _read_signals(log)
     if profile.absorb_new(log=log) and audio.REMOTE:   # also likes a re-read took in while the listener was away
         audio.ensure([t for t in library.load() if not t["long"]], log=log)
@@ -357,7 +425,7 @@ def _sync_likes(log):
 
 def _auto_sync():
     u = accounts.get()
-    if not (u and u["status"] == "ready" and _can_read(u)):
+    if not (u and u["status"] == "ready"):   # (with no list to read, the hearts given here still join the stations)
         return
     if time.time() - u["prefs"].get("synced", 0) < LIKE_SYNC_H * 3600:
         return
@@ -384,7 +452,7 @@ def _reread_likes(log):
     likes are re-read on the same clock."""
     r = _read_likes(log)
     accounts.set_prefs(store.uid(), synced=time.time(), last_sync=r)
-    if not _app_likes():
+    if _youtube():
         _read_signals(log)
     return r
 
@@ -426,22 +494,43 @@ def _last_read(u: dict) -> float:
     return u["prefs"].get("synced") or u["created"] or time.time()
 
 
+def _from_youtube(uid: str) -> bool:
+    """Whether anything kept for this listener was returned by YouTube's API."""
+    d = store.USERS / uid
+    lib = store.read_json(d / store._PER_USER["LIBRARY"]) or {}
+    return bool(lib.get("google_since") or any(t.get("source") == "google" for t in lib.get("tracks", []))
+                or (d / store._PER_USER["GLIMPSE"]).exists() and "netease" not in accounts.prefs(uid))
+
+
 def _unread_too_long(u: dict) -> bool:
+    # YouTube's rule, for what its API returned. Public NetEase and QQ Music lists and songs picked here have none.
     # Local imports belong to their operator; OAuth-derived libraries follow the same retention rule for everyone.
-    if (u["id"] == store.OWNER and not u.get("google_sub")) or u["status"] == "new":
+    if (u["id"] == store.OWNER and not u.get("google_sub")) or not _from_youtube(u["id"]):
         return False
     if any(j["running"] for (uid, _), j in list(_jobs.items()) if uid == u["id"]):
         return False   # a slow read may be about to land; deleting under it would leave its files behind
-    return time.time() - _last_read(u) > FORGET_DAYS * 86400
+    return time.time() - _yt_read(u) > FORGET_DAYS * 86400
+
+
+def _yt_read(u: dict) -> float:
+    """When YouTube was last read for them, kept apart from other sources' reads (accounts older than that: theirs)."""
+    if not (at := u["prefs"].get("yt_read")):
+        accounts.set_prefs(u["id"], yt_read=(at := _last_read(u)))
+    return at
 
 
 def _forget_youtube(uid: str) -> None:
     """What YouTube returned for this listener couldn't be read again within 30 days (access taken away, the
-    connection dropped, or every read failing): it is deleted. The account stays, and connecting again starts over.
-    A library from NetEase or QQ Music likes that stopped being readable (made private, deleted) goes the same way."""
+    connection dropped, or every read failing): it is deleted, with everything worked out from it. The account stays,
+    and so do likes from elsewhere, which their stations are then made from again when they come back."""
     print(f"zhiyin: likes of {uid} not re-read in {KEEP_DAYS} days, deleting what was read from YouTube", flush=True)
     google.disconnect(uid)
+    with store.as_user(uid):
+        library.drop("google")
+        left = len(library.load())
     for k in FROM_YOUTUBE:
+        if k == "LIBRARY" and left:
+            continue
         f = store.USERS / uid / store._PER_USER[k]
         if f.is_dir():
             shutil.rmtree(f)
@@ -454,9 +543,9 @@ def _forget_youtube(uid: str) -> None:
             {**{k: q[k] for k in ("q", "created", "lang") if k in q}, "picks": []} for q in requests
         ])
     cards.drop(uid)
-    accounts.set_status(uid, "new")
+    accounts.set_status(uid, "error" if left else "new")   # (a first run starts by itself when they are back)
     accounts.set_prefs(uid, synced=None, last_sync=None, setup_fails=None, setup_issue=None, google_error=None,
-                       ref=None, counted=None, netease=None, forgot=time.time())
+                       ref=None, counted=None, yt_read=None, forgot=time.time())
 
 
 FORGET_GRACE_DAYS = 3   # rollout grace for libraries still inside the 30-day limit
@@ -465,7 +554,7 @@ FORGET_GRACE_DAYS = 3   # rollout grace for libraries still inside the 30-day li
 def _forget_stale(users: list[dict]) -> set[str]:
     stale = [u for u in users if _unread_too_long(u)]
     # Neither rollout grace nor a broad outage may extend the maximum retention period.
-    expired = [u for u in stale if time.time() - _last_read(u) >= KEEP_DAYS * 86400]
+    expired = [u for u in stale if time.time() - _yt_read(u) >= KEEP_DAYS * 86400]
     forgotten = {u["id"] for u in expired}
     for u in expired:
         _forget_youtube(u["id"])
@@ -477,7 +566,7 @@ def _forget_stale(users: list[dict]) -> set[str]:
             print(f"zhiyin: likes of {u['id']} not re-read in {KEEP_DAYS} days; deleted from "
                   f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(start))} unless a read works first", flush=True)
         return forgotten
-    listeners = sum(1 for u in users if u["id"] != store.OWNER or u.get("google_sub"))
+    listeners = sum(1 for u in users if u.get("google_sub"))
     if len(stale) > 3 and len(stale) > listeners / 4:
         # many at once means reading is broken for everyone (a changed OAuth client, Google down), not that they left:
         # hold off a little for the operator to fix it, never past KEEP_DAYS
@@ -517,53 +606,71 @@ def _scheduler():
                 continue
             try:
                 with store.as_user(u["id"]):
-                    j = _jobs.get((u["id"], "setup"))
-                    if u["status"] in ("importing", "building") and not (j and j["running"]):
+                    j = _jobs.get((u["id"], "setup")) or {}
+                    around = time.time() - (u["last_seen"] or 0) < ACTIVE_DAYS * 86400
+                    readable = _can_read(u) and (u["prefs"].get("google_error") != "revoked" or bool(_app_likes(u["id"])))
+                    if j.get("running"):
+                        continue
+                    if u["status"] in ("importing", "building"):
                         _start("setup", _setup)   # the server restarted in the middle of a first run
-                    elif (u["status"] == "error" and u["prefs"].get("setup_fails", 0) < 3
-                          and _can_read(u) and not llm.unavailable(u["id"])
-                          and (u["id"] == store.OWNER or not llm.API_KEY
-                               or llm.first_run_left(u["id"], (u["prefs"].get("last_sync") or {}).get("songs", 0)) > 0)
-                          and not (j and (j["running"] or time.time() - j.get("ended", 0) < 1800))):
-                        _start("setup", _setup)   # a first run that failed, e.g. while Claude was out
-                    elif (u["status"] == "thin" and time.time() - (u["last_seen"] or 0) < ACTIVE_DAYS * 86400
-                          and time.time() - _last_read(u) > LIKE_SYNC_H * 3600 and _can_read(u)
-                          and u["prefs"].get("google_error") != "revoked" and not (j and j["running"])):
-                        _start("setup", _look_again)
+                        continue
+                    if around:
+                        _resume(u)
+                        if u["status"] == "thin" and readable and time.time() - _last_read(u) > LIKE_SYNC_H * 3600:
+                            _start("setup", _look_again)
                     if _daily_due(u):
                         _start("daily", _daily)
                     # (a daily playlist is listened to where the page can't see it)
-                    if u["status"] == "ready" and (daily.on(u) or time.time() - (u["last_seen"] or 0) < ACTIVE_DAYS * 86400):
+                    if u["status"] == "ready" and (daily.on(u) or around):
                         with llm.background():
                             _auto_refresh(store.read_json(store.EDITION))
                         _auto_sync()
-                    elif (u["status"] in ("ready", "thin", "error") and u["prefs"].get("google_error") != "revoked"
-                          and time.time() - _last_read(u) > REREAD_DAYS * 86400
-                          and _can_read(u) and not _sync_waits(u["id"])
-                          and not (_jobs.get((u["id"], "setup")) or {}).get("running")):
+                    elif (u["status"] in ("ready", "thin", "error") and readable and _from_youtube(u["id"]) and not _sync_waits(u["id"])
+                          and time.time() - _yt_read(u) > REREAD_DAYS * 86400):
                         _start("sync", _reread_likes)
-                    if u["prefs"].get("player") and not (_jobs.get((u["id"], "shelf")) or {}).get("running"):
+                    if around and u["prefs"].get("player"):
                         _start("shelf", _shelf)
+            except HTTPException:
+                pass   # one is under way
             except Exception:
                 traceback.print_exc()
         time.sleep(1800)
 
 
+def _resume(u: dict, back: bool = False) -> None:
+    """A first run that didn't get through goes on: soon after a failure, then at longer and longer intervals, for as
+    long as its listener is around. One that only lacked Claude isn't counted as failed. `back`: they are here now."""
+    if u["status"] != "error" or not (_can_read(u) or library.load()) or u["prefs"].get("google_error") == "revoked" and not _app_likes(u["id"]):
+        return
+    fails, j = u["prefs"].get("setup_fails", 0), _jobs.get((u["id"], "setup")) or {}
+    wait = min(7 * 86400, 1800 * 2 ** min(fails, 12))
+    if j.get("running") or time.time() - max(j.get("ended", 0), u["prefs"].get("setup_ended", 0)) < (min(wait, 3600) if back else wait):
+        return
+    with llm.first_run():
+        llm.first_run_songs((u["prefs"].get("last_sync") or {}).get("songs", 0))
+        if llm.unavailable(u["id"]):
+            return
+    try:
+        _start("setup", _setup)
+    except HTTPException:
+        pass
+
+
 def _shelf(log):
-    """What the players need beyond the stations: uploads' own titles, and which Apple Music song each one is."""
+    """What the players need beyond the stations: uploads' own titles, what YouTube Music knows of today's songs, and,
+    for the phone app, which Apple Music song each one is."""
     lib = [t for t in library.load() if not t["long"]]
     if not llm.unavailable():
         shelf.tidy(lib, log)
-    day = [t for s in shelf.today()["songs"] if (t := ytm.cached("track", s["vid"]))]
-    ed = store.read_json(store.EDITION) or {"lanes": []}
-    shelf.match_apple(day + [p for l in ed["lanes"] for p in l["picks"]] + lib, budget=300)
-
-
-LABEL_ROLLS = 5   # a listener may ask for another name for their taste this many times a day
+    day = [t for s in shelf.today()["songs"] if (t := shelf._quiet(ytm.track, s["vid"]))]
+    if store.uid() == store.OWNER or accounts.prefs().get("phone"):
+        ed = store.read_json(store.EDITION) or {"lanes": []}
+        shelf.match_apple(day + [p for l in ed["lanes"] for p in l["picks"]] + lib, budget=300)
 
 
 def _label(log):
-    name = profile.label()
+    with llm.waited():
+        name = profile.label()
     if not name:
         raise RuntimeError("no likes to name yet")
     if not store.read_json(store.IDENT):
@@ -598,8 +705,9 @@ def _first_setup(log, got: dict | None = None):
     accounts.set_status(uid, "importing")
     try:
         ne = _app_likes()
-        log(i18n.tr("读取你在 QQ 音乐喜欢的歌" if ne and library.app_of(ne) == "qq" else "读取你在网易云喜欢的歌") if ne
-            else i18n.tr("读取你在 YouTube 点过的喜欢"), step=1)
+        if ne or _youtube(uid):
+            log(i18n.tr("读取你在 QQ 音乐喜欢的歌" if ne and library.app_of(ne) == "qq" else "读取你在网易云喜欢的歌") if ne
+                else i18n.tr("读取你在 YouTube 点过的喜欢"), step=1)
 
         def glimpsed():
             _milestone("first_disc")
@@ -608,14 +716,15 @@ def _first_setup(log, got: dict | None = None):
         accounts.set_prefs(uid, synced=time.time(), last_sync=r)
         llm.first_run_songs(r["songs"])
         if r["songs"] < MIN_LIKES:
-            accounts.set_status(uid, "thin")
+            accounts.set_status(uid, "thin" if r["songs"] else "new")
+            accounts.set_prefs(uid, setup_fails=None, setup_issue=None if r["songs"] or not _can_read(accounts.get(uid)) else "nolikes")
             _milestone("thin")
             return r
-        if not _app_likes():
+        accounts.set_status(uid, "building")
+        if _youtube(uid):
             _read_signals(log)
         if audio.REMOTE:
             audio.ensure([t for t in library.load() if not t["long"]], log=log)
-        accounts.set_status(uid, "building")
         log(i18n.tr("了解你的口味"), step=2)
         if store.read_json(store.PROFILE):
             profile.absorb_new(log=log)   # a retry: the stations are there, only the edition failed
@@ -630,7 +739,7 @@ def _first_setup(log, got: dict | None = None):
     except Exception as e:
         accounts.set_status(uid, "error")
         nochannel = isinstance(e, google.NoChannel)
-        accounts.set_prefs(uid, setup_fails=accounts.prefs(uid).get("setup_fails", 0) + 1,
+        accounts.set_prefs(uid, setup_fails=accounts.prefs(uid).get("setup_fails", 0) + (not isinstance(e, llm.NoClaude)), setup_ended=time.time(),
                            setup_issue="nochannel" if nochannel else None, setup_error=type(e).__name__)
         _milestone("no_channel" if nochannel else "setup_error")
         raise
@@ -710,38 +819,52 @@ def _sync_view(uid: str) -> dict:
     return {"pending": pending["n"], "error": pending["e"], "done": synced["n"]}
 
 
-def _seats_left() -> int:
-    if llm.API_KEY and llm.pool_spent(30) + llm.FIRST_RUN_USD > llm.POOL_USD:
-        return 0   # the month's budget can't pay for another first setup: newcomers wait instead of failing halfway
-    return max(0, SEATS - accounts.joined())
+def _joining() -> bool:
+    """Whether anybody may make an account here. Listeners who join run on the operator's API key, so without one a
+    server is for its owner and the people they invite."""
+    return bool(AUTH and SEATS) and not (llm.HOSTED and not llm.API_KEY)
 
 
-def _seats_state() -> str:
-    """open: anyone may join; full: newcomers wait; invite: only invite links make accounts."""
-    if not (AUTH and SEATS) or (llm.HOSTED and not llm.API_KEY):
-        return "invite"   # listeners who join run on the operator's API key, so there is nothing to join without one
-    return "open" if _seats_left() else "full"
+def _yt_places() -> int | None:
+    """How many more people Google will let connect YouTube before it has verified the app; None once it has. Its count
+    never goes down, so neither does ours: an account deleted here still used its place."""
+    if VERIFIED:
+        return None
+    if (n := store.kv_get("yt_granted")) is None:
+        store.kv_set("yt_granted", n := accounts.with_google())
+    return max(0, SEATS - n)
 
 
-def _join_state() -> str:
-    """Joining with Google (YouTube Music likes, or the waitlist)."""
-    return _seats_state() if google.configured() else "invite"
+def _yt_granted(uid: str) -> None:
+    if not accounts.prefs(uid).get("yt"):
+        _yt_places()
+        store.kv_set("yt_granted", store.kv_get("yt_granted", 0) + 1)
+        accounts.set_prefs(uid, yt=True)
+
+
+def _yt_open() -> bool:
+    return google.configured() and _yt_places() != 0
+
+
+def _ways() -> dict:
+    """How somebody new can begin, and what signing in with Google is good for here."""
+    return {"open": _joining(), "google": google.configured(), "youtube": _yt_open(), "verified": VERIFIED}
 
 
 def _me() -> dict:
     if store.is_sample():
         return {"uid": store.uid(), "sample": True, "name": "", "owner": False, "status": "ready",
-                "auth": AUTH, "lang": i18n.of(), "google": {"configured": google.configured(), "connected": False,
-                                                           "verified": os.environ.get("ZHIYIN_GOOGLE_VERIFIED") == "1"},
-                "join": _join_state(), "join_link": _seats_state(), "sync": {}, "claude": None}
+                "auth": AUTH, "lang": i18n.of(), "google": {"configured": google.configured(), "connected": False, "verified": VERIFIED},
+                "ways": _ways(), "sync": {}, "claude": None}
     u = accounts.get() or {"id": store.uid(), "name": "", "status": "ready", "prefs": {}, "email": None}
     ok = google.configured() and google.connected(u["id"])
     ne = u["prefs"].get("netease")
     return {"uid": u["id"], "name": u["name"], "owner": u["id"] == store.OWNER, "status": u["status"], "auth": AUTH,
             "lang": i18n.of(u["id"]), "lang_to": u["prefs"].get("lang_to"),
             "google": {"configured": google.configured(), "connected": ok, "email": u.get("email"),
-                       "error": u["prefs"].get("google_error"), "verified": os.environ.get("ZHIYIN_GOOGLE_VERIFIED") == "1"},
-            "setup_issue": u["prefs"].get("setup_issue"),
+                       "signed": bool(u.get("google_sub")), "error": u["prefs"].get("google_error"), "verified": VERIFIED,
+                       "room": ok or _yt_open()},
+            "ways": _ways(), "songs": sum(1 for t in library.load() if not t["long"]), "progress": library.progress(), "setup_issue": u["prefs"].get("setup_issue"),
             "sync_likes": u["prefs"].get("sync_likes", True) and (not ok or google.writes_back(u["id"])),
             "writes_back": ok and google.writes_back(u["id"]), "sync": _sync_view(u["id"]),
             "synced": u["prefs"].get("synced"), "last_sync": u["prefs"].get("last_sync"),
@@ -752,8 +875,8 @@ def _me() -> dict:
 
 # ---------- sign-in ----------
 # What a link to the site shows when it is pasted into a chat or a post
-OG_TITLE = "知音：把你在 YouTube Music 点过的喜欢，画成一张唱片"
-OG_TEXT = "用 Google 登录，把你的喜欢画成一张唱片，给你的口味起个名字；之后每周为你挑几组没听过的歌。"
+OG_TITLE = "知音：每天一张歌单，从你喜欢过的歌里来"
+OG_TEXT = "有你喜欢的，也有你没听过、多半会喜欢的。贴一份网易云或 QQ 音乐的歌单，连上 YouTube Music，或者挑几首歌，就能开始。"
 CARD_TITLE = "让 Claude 锐评你的网易云、QQ 音乐歌单"
 CARD_TEXT = "贴一个网易云或 QQ 音乐的歌单链接，出一张你的唱片：Claude 给你的口味起个名字，再锐评一句。"
 
@@ -778,13 +901,12 @@ HTML_CACHE = "no-store, no-transform"
 
 def _page(name: str, lang: str, card: bool = False) -> str:
     html = (WEB / name).read_text(encoding="utf-8")
-    for f in ("style.css", "i18n.js", "app.js"):
+    for f in ("style.css", "i18n.js", "app.js", "player.css", "account.js", "player.js"):
         html = html.replace(f"/static/{f}", f"/static/{f}?v={int((WEB / f).stat().st_mtime)}")
     # pages are written in Simplified Chinese; the language decided here is the one the page starts in
     return html.replace('<html lang="zh-Hans">', f'<html lang="{lang}" data-lang="{lang}">').replace(
         "<title>知音</title>", f"<title>{i18n.tr(CARD_TITLE, lang) + ' · ' if card else ''}{i18n.tr('知音', lang)}</title>").replace(
-        # a reader of simplified Chinese lands on the box for a NetEase or QQ Music link, so a preview promises that
-        "</head>", _og(lang, card or (name == "index.html" and lang == "zh-Hans")) + "</head>", 1)
+        "</head>", _og(lang, card) + "</head>", 1)
 
 
 # Where a visitor came from: ?ref= or utm_source on the link, else the site that sent them. Kept in a cookie for a
@@ -860,7 +982,7 @@ CARD_WHY = {
     ("song", "qq"): "这是一首歌的链接。要的是整份喜欢：在 QQ 音乐点头像进主页，右上角「···」点分享，复制链接贴过来",
     ("private", "163"): "这份「我喜欢的音乐」只有你自己看得到。在网易云点左上角 ≡ →「设置」→「消息和隐私」→「个人主页隐私设置」，把「我喜欢的音乐」改成公开，再贴一次；或者贴一份公开歌单的链接",
     ("private", "qq"): "你的「喜欢」只有自己看得到。在 QQ 音乐点头像进主页，右上角「···」→「访问设置」，打开「喜欢」再贴一次；或者贴一份公开歌单的链接",
-    "few": "这份歌单只有 {n} 首，至少要 20 首才画得出来",
+    "few": "这份歌单里没有读得到的歌，换一份再试",
     ("upstream", "163"): "网易云那边没有回应，过一会儿再试",
     ("upstream", "qq"): "QQ 音乐那边没有回应，过一会儿再试",
     ("page", "163"): "要的是主页链接：在网易云点「我的」，点头像进主页，右上角「···」点分享，复制链接贴过来",
@@ -869,7 +991,6 @@ CARD_WHY = {
 
 
 CARD_ID = r"^[A-Za-z0-9]{6,12}$"
-_anon_shares: dict[str, list[float]] = {}
 
 
 def _why(e: netease.Unreadable, lang: str) -> str:
@@ -885,8 +1006,8 @@ class CardReq(BaseModel):
 def card_make(b: CardReq, request: Request):
     lang = i18n.from_request(request)
     ref = _ref_cookie(request)
-    if not cards.may_make(request.client.host if request.client else ""):
-        raise HTTPException(429, i18n.tr("做得有点快，过几分钟再试", lang))
+    if not _within("card", _ip(request), *cards.MAKES):
+        raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", lang))
     store.count("card_try", ref)
     tl = i18n.reader.set(lang)
     try:
@@ -925,19 +1046,15 @@ async def card_share(request: Request, token: str = ""):
     uid = accounts.session_uid(request.cookies.get(accounts.COOKIE)) if AUTH else store.OWNER
     if uid and not token:
         if cards.shares_today(uid) >= cards.SHARES_A_DAY:
-            raise HTTPException(429, i18n.tr("今天分享得够多了，明天再来"))
+            raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试"))
         c = await run_in_threadpool(_own_card)
         nonce = None
     else:
         d = cards.unsign(token)
         if not d or not d.get("nonce") or cards.used(d["nonce"]):
             raise HTTPException(403, i18n.tr("这张唱片过期了，重新做一张再分享", i18n.from_request(request)))
-        ip = request.client.host if request.client else ""
-        now = time.time()
-        seen = _anon_shares[ip] = [t for t in _anon_shares.get(ip, []) if now - t < 86400]
-        if len(seen) >= cards.SHARES_A_DAY:
-            raise HTTPException(429, i18n.tr("今天分享得够多了，明天再来", d["lang"]))
-        seen.append(now)
+        if not _within("share", _ip(request), cards.SHARES_A_DAY, 86400):
+            raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", d["lang"]))
         c, nonce, uid = d, d["nonce"], None
     out = cards.save(img, c["label"], c["lang"], c["n"], c["since"], uid, nonce, c.get("roast") or None, c.get("pop"),
                      c.get("line"))
@@ -982,7 +1099,6 @@ def card_vs_read(vid: str, request: Request):
 
 
 TMP_ID = r"^[A-Za-z0-9]{16}$"
-_tmp_recent: dict[str, list[float]] = {}
 
 
 @app.post("/api/card/tmp")
@@ -992,15 +1108,8 @@ async def card_tmp(request: Request):
     img = await request.body()
     if not cards.valid_image(img):
         raise HTTPException(400, "image")
-    ip = request.client.host if request.client else ""
-    now = time.time()
-    seen = _tmp_recent[ip] = [t for t in _tmp_recent.get(ip, []) if now - t < 600]
-    if len(seen) >= 20:
-        raise HTTPException(429, i18n.tr("做得有点快，过几分钟再试", i18n.from_request(request)))
-    seen.append(now)
-    if len(_tmp_recent) > 5000:   # forget addresses gone quiet
-        for k in [k for k, v in _tmp_recent.items() if not v or now - v[-1] > 600]:
-            _tmp_recent.pop(k, None)
+    if not _within("tmp", _ip(request), *cards.MAKES):
+        raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", i18n.from_request(request)))
     return {"url": f"/c/t/{await run_in_threadpool(cards.keep_tmp, img)}.jpg"}
 
 
@@ -1028,7 +1137,7 @@ def card_delete(b: CardDel, request: Request):
 
 @app.get("/card")
 def card_maker(request: Request):
-    return index(request, card=True)
+    return _app_page(request, "index.html", card=True)
 
 
 @app.get("/c/{cid}.jpg")
@@ -1079,8 +1188,7 @@ def card_page(cid: str, request: Request):
 
 def _gate(mode: str, request: Request, **ctx) -> HTMLResponse:
     html = _page("gate.html", i18n.from_request(request))
-    data = {"mode": mode, "google": google.configured(), "join": _join_state(), "sample": SAMPLE_ON[0],
-            "verified": os.environ.get("ZHIYIN_GOOGLE_VERIFIED") == "1", **ctx}
+    data = {"mode": mode, **_ways(), "sample": SAMPLE_ON[0], **ctx}
     import json
     html = html.replace("__GATE__", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"))
     return HTMLResponse(html, headers={"Cache-Control": HTML_CACHE, "Referrer-Policy": "same-origin"})
@@ -1219,40 +1327,50 @@ def app_token(b: AppCode, request: Request):
     want = base64.urlsafe_b64encode(hashlib.sha256(b.v.encode()).digest()).rstrip(b"=").decode()
     if not st or time.time() - st["t"] > 120 or not secrets.compare_digest(want, st["c"]):
         raise HTTPException(400, "code")
+    accounts.set_prefs(st["uid"], phone=True)   # their songs are looked up on Apple Music from now on
     return {"token": accounts.new_session(st["uid"], request.headers.get("user-agent", "")), "uid": st["uid"]}
 
 
+def _new_account(request: Request, name: str = "", lang: str | None = None) -> str:
+    ref = _ref_cookie(request)
+    uid = accounts.create(name)
+    accounts.set_prefs(uid, joined=True, lang=lang or i18n.from_request(request), sync_likes=False, ref=ref)
+    store.count("join_ok", ref)
+    return uid
+
+
+def _cookie(r: Response, k: str, v: str, age: int) -> None:
+    r.set_cookie(k, v, max_age=age, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
+
+
 @app.get("/auth/google/start")
-def google_start(request: Request, mode: str = "connect", write: int = 0, yt: int = 0, src: str = ""):
-    """mode=join is signing up with Google in one step (no invite), asking only to read YouTube; write=1 adds writing
-    likes back.
-    mode=join&src=163 comes from a NetEase or QQ Music card (/api/card/follow): Google is asked only who they are."""
+def google_start(request: Request, mode: Literal["connect", "join", "login", "keep"] = "connect", write: int = 0):
+    """connect: let a listener's account read their YouTube (write=1: and put likes there).
+    join: somebody new, in one step, whose YouTube is read when they allow it and there is still a place for it.
+    login: Google says who they are, and nothing else is asked; keep: the same, to tie an account made without Google
+    to one, so it can be opened anywhere."""
     if not google.configured():
         raise HTTPException(503, i18n.tr("Google 登录还没配置", i18n.from_request(request)))
     uid = accounts.session_uid(request.cookies.get(accounts.COOKIE)) if AUTH else store.OWNER
-    ne = None
-    if src == "163" and mode == "join" and not uid:
-        ne = (cards.unsign(request.cookies.get("zy_n") or "") or {}).get("link")
-        if not ne:
-            return RedirectResponse("/card", 303)   # the cookie ran out: paste the link again
     in_app = _inapp(request)
-    if in_app:
-        # on to a real browser, which has no NetEase cookie: the link travels in the address instead
-        go = f"/card?ne={quote(ne, safe='')}" if ne else request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    if in_app:   # on to a real browser
+        go = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         if in_app == "line":   # LINE opens a link in the phone's own browser when asked to
             return RedirectResponse(go + ("&" if "?" in go else "?") + "openExternalBrowser=1", 303)
         store.count("inapp", _ref_cookie(request) or _ref_from(request))
         return _gate("outside", request, app=in_app, url=google.public_url().rstrip("/") + go)
-    join = mode == "join" and AUTH and not uid and _join_state() != "invite"
-    if join and not yt:
-        store.count("join_start", _ref_cookie(request))
-    if mode == "join" and not join and not uid:
-        mode = "login"
-    # With every seat taken, getting on the waitlist asks Google only who they are: YouTube is asked once there is room.
-    register = join and _join_state() == "full" and not yt   # yt=1: let in from the waitlist, or room came up
-    connect = (mode == "connect" or join) and not register and not ne
-    if connect and not uid and not join:
+    if mode == "join" and uid:
+        mode = "connect"
+    elif mode in ("connect", "keep") and not uid:
         return RedirectResponse("/login", 303)
+    elif mode == "join" and not _joining():
+        mode = "login"
+    if mode == "join":
+        store.count("join_start", _ref_cookie(request))
+    has = uid is not None and bool(accounts.prefs(uid).get("yt") or google.connected(uid))
+    if mode == "connect" and not (has or _yt_open()):
+        mode = "keep"
+    youtube = mode == "connect" or mode == "join" and _yt_open()
     asked_write = bool(write)
     # Someone who already reads and writes keeps both: include_granted_scopes only adds.
     write = asked_write or (uid is not None and google.writes_back(uid))
@@ -1261,13 +1379,12 @@ def google_start(request: Request, mode: str = "connect", write: int = 0, yt: in
     con = store.db()
     con.execute("delete from kv where k like 'oauth:%' and json_extract(v, '$.t') < ?", (time.time() - 900,))
     con.commit()
-    store.kv_set(f"oauth:{state}", {"v": verifier, "connect": connect, "join": join, "register": register, "uid": uid,
-                                    "t": time.time(), "ne": ne if join else None,
+    store.kv_set(f"oauth:{state}", {"v": verifier, "mode": mode, "youtube": youtube, "uid": uid, "t": time.time(),
                                     "lang": i18n.from_request(request), "write_on": asked_write})
     hint = (accounts.get(uid) or {}).get("email") if uid else None
     lang = i18n.of(uid) if uid else i18n.from_request(request)
-    r = RedirectResponse(google.auth_url(state, challenge, connect, hint, write=write, lang=lang), 303)
-    r.set_cookie("zy_o", state, max_age=900, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
+    r = RedirectResponse(google.auth_url(state, challenge, youtube, hint, write=write, lang=lang), 303)
+    _cookie(r, "zy_o", state, 900)
     return r
 
 
@@ -1279,121 +1396,113 @@ def google_callback(request: Request, state: str = "", code: str = "", error: st
     con = store.db()
     con.execute("delete from kv where k=?", (f"oauth:{state}",))
     con.commit()
+    mode, here = st["mode"], st["uid"]
     if error or not code:
-        if st.get("join"):
+        if mode == "join":
             store.count("join_cancel", _ref_cookie(request))
-        return RedirectResponse("/?google=cancelled" if st["connect"] and not st.get("join") else "/login?e=cancelled", 303)
+        return RedirectResponse("/?google=cancelled" if here or mode == "join" else "/login?e=cancelled", 303)
     tok = google.exchange(code, st["v"])
     c = google.claims(tok["id_token"])
-    if st.get("ne"):
-        return _join_app(request, c, st["ne"], st.get("lang"))
-    if st.get("join"):
-        st["uid"] = accounts.by_google(c["sub"])
-        if not st["uid"]:
-            w = con.execute("select admitted, src from waitlist where sub=?", (c["sub"],)).fetchone()
-            if w and w["admitted"] and w["src"]:   # let in, and they had come from a NetEase card
-                return _join_app(request, c, w["src"], st.get("lang"))
-            if not _seats_left() and not (w and w["admitted"]):
-                con.execute("insert or ignore into waitlist(sub, email, name, ts, lang) values (?, ?, ?, ?, ?)",
-                            (c["sub"], c.get("email", ""), c.get("name", ""), time.time(), st.get("lang")))
-                con.commit()
-                store.count("join_full", _ref_cookie(request))
-                return RedirectResponse("/login?e=full", 303)
-            if not google.has_youtube(tok):
-                if st.get("register"):   # let in, or room came up since they started: now ask for YouTube
-                    return RedirectResponse("/auth/google/start?mode=join&yt=1", 303)
-                store.count("join_noscope", _ref_cookie(request))
-                return RedirectResponse("/login?e=noscope", 303)   # no account is made without likes to read
-            st["uid"] = accounts.create(c.get("name", ""))
-            accounts.set_prefs(st["uid"], joined=True, lang=st.get("lang"), sync_likes=False, ref=_ref_cookie(request))
-            store.count("join_ok", _ref_cookie(request))
+    owner_of = accounts.by_google(c["sub"])
+    if here:
+        if owner_of and owner_of != here:
+            return RedirectResponse("/?google=taken", 303)
+        uid = here
+    else:
+        uid = owner_of
+        if not uid:
+            if not _joining():
+                return RedirectResponse("/login?e=unknown", 303)
+            w = con.execute("select src from waitlist where sub=?", (c["sub"],)).fetchone()
+            uid = _new_account(request, c.get("name", ""), st.get("lang"))
             con.execute("delete from waitlist where sub=?", (c["sub"],))
             con.commit()
-    if not st["connect"]:
-        uid = accounts.by_google(c["sub"])
-        if not uid:
-            w = con.execute("select admitted, src from waitlist where sub=?", (c["sub"],)).fetchone()
-            if w and w["admitted"] and _join_state() != "invite":
-                if w["src"]:   # came from a NetEase card: their likes come from there
-                    return _join_app(request, c, w["src"], st.get("lang"))
-                return RedirectResponse("/auth/google/start?mode=join&yt=1", 303)   # let in from the waitlist: joins now
-            return RedirectResponse("/login?e=unknown", 303)
-        return _signed_in(RedirectResponse("/", 303), uid, request)
-    uid = st["uid"]
-    other = accounts.by_google(c["sub"])
-    if other and other != uid:
-        return RedirectResponse("/?google=taken", 303)
-    if not google.has_youtube(tok):
-        r = RedirectResponse("/?google=noscope", 303)
-        return _signed_in(r, uid, request) if st.get("join") else r
+            if w and w["src"]:   # they waited for a place once, with the list they came with
+                accounts.link_google(uid, c["sub"], c.get("email", ""), c.get("name", ""))
+                _use_app(uid, w["src"])
+                return _signed_in(RedirectResponse("/", 303), uid, request)
     accounts.link_google(uid, c["sub"], c.get("email", ""), c.get("name", ""))
-    google.save_tokens(uid, tok)
-    accounts.set_prefs(uid, google_error=None)
-    if google.writes_back(uid) and st.get("write_on"):
-        accounts.set_prefs(uid, sync_likes=True)
-    con.execute("update outbox set next_try=null where uid=? and done is null", (uid,))
-    con.commit()
-    _wake.set()
+    said = ""
+    if st["youtube"] and google.has_youtube(tok):
+        google.save_tokens(uid, tok)
+        _yt_granted(uid)
+        accounts.set_prefs(uid, google_error=None)
+        if google.writes_back(uid) and st.get("write_on"):
+            accounts.set_prefs(uid, sync_likes=True)
+        con.execute("update outbox set next_try=null where uid=? and done is null", (uid,))
+        con.commit()
+        _wake.set()
+        _read_now(uid)
+    elif st["youtube"]:   # Google's page lets people untick it: they are in, and begin another way
+        if mode == "join":
+            store.count("join_noscope", _ref_cookie(request))
+        said = "?google=noscope"
+    elif mode == "keep":
+        said = "?google=kept"
+    r = RedirectResponse(f"/{said}", 303)
+    return r if here else _signed_in(r, uid, request)
+
+
+def _read_now(uid: str) -> None:
+    """A place their likes are kept was just connected."""
     with store.as_user(uid):
         _backfill_likes()
-        u = accounts.get(uid)
         try:
-            if u["status"] in ("new", "thin", "error"):
-                _start("setup", _setup)
-            else:
+            if store.read_json(store.PROFILE) and accounts.get(uid)["status"] == "ready":
                 _start("sync", _sync_likes)
+            else:
+                _start("setup", _setup)
         except HTTPException:
             pass
-    r = RedirectResponse("/", 303)
-    return _signed_in(r, uid, request) if st.get("join") else r
-
-
-def _join_app(request: Request, c: dict, link: str, lang: str | None) -> Response:
-    """Someone from a NetEase or QQ Music card, back from Google with who they are. A seat makes them an account whose stations
-    come from that link; with none left they wait, and the link waits with them."""
-    con = store.db()
-    ref = _ref_cookie(request)
-    uid = accounts.by_google(c["sub"])
-    if not uid:
-        w = con.execute("select admitted from waitlist where sub=?", (c["sub"],)).fetchone()
-        if not _seats_left() and not (w and w["admitted"]):
-            con.execute("insert into waitlist(sub, email, name, ts, lang, src) values (?, ?, ?, ?, ?, ?) "
-                        "on conflict(sub) do update set src=excluded.src",
-                        (c["sub"], c.get("email", ""), c.get("name", ""), time.time(), lang, link))
-            con.commit()
-            store.count("join_full", ref)
-            r = RedirectResponse("/login?e=full", 303)
-            r.delete_cookie("zy_n")
-            return r
-        uid = accounts.create(c.get("name", ""))
-        accounts.link_google(uid, c["sub"], c.get("email", ""), c.get("name", ""))
-        accounts.set_prefs(uid, joined=True, lang=lang, sync_likes=False, ref=ref)
-        store.count("join_ok", ref)
-        con.execute("delete from waitlist where sub=?", (c["sub"],))
-        con.commit()
-    u = accounts.get(uid)
-    if u["status"] in ("new", "thin", "error") and not google.connected(uid):
-        _use_app(uid, link)
-    r = _signed_in(RedirectResponse("/", 303), uid, request)
-    r.delete_cookie("zy_n")
-    return r
 
 
 @app.get("/")
-def index(request: Request, card: bool = False):
+def front(request: Request):
+    return _app_page(request, "player.html")
+
+
+@app.get("/ear")
+def ear_page(request: Request):
+    """The record of their likes, what their ears are like, and what else they gave us to read."""
+    return _app_page(request, "index.html")
+
+
+def _app_page(request: Request, name: str, card: bool = False) -> HTMLResponse:
     if not store.is_sample() and not accounts.prefs(store.uid()).get("lang"):
         accounts.set_prefs(store.uid(), lang=i18n.from_request(request))   # a new listener starts in their browser's language
     # YouTube's embed player rejects requests without a Referer (error 153); keep the default
     # strict-origin-when-cross-origin policy and never send no-referrer.
     # the NetEase card is for Chinese readers: a link preview (no language sent) shows it in Chinese
     lang = "zh-Hans" if card and not request.headers.get("accept-language") else i18n.of()
-    html = _page("index.html", lang, card)
+    html = _page(name, lang, card)
+    if name == "player.html":
+        html = html.replace('data-lang=', f'data-uid="{"" if store.is_sample() else store.uid()}" data-lang=', 1)
     r = HTMLResponse(html, headers={"Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": HTML_CACHE})
     if store.is_sample() and not request.cookies.get("zy_r") and _browser(request):
         ref = _ref_from(request)
         store.count("visit", ref)
         r.set_cookie("zy_r", ref, max_age=30 * 86400, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
     return r
+
+
+def _back() -> None:
+    """What a listener's coming back sets going: newer likes, new songs, a first run that didn't get through, text
+    still in the language they left."""
+    u = accounts.get()
+    if (accounts.prefs() or {}).get("lang_to") and not (_jobs.get((store.uid(), "retell")) or {}).get("running"):
+        try:   # a switch whose job was lost (the server restarted): take it up again
+            _start("retell", _settle)
+        except HTTPException:
+            pass
+    if u is None or u["status"] == "ready":
+        ed = store.read_json(store.EDITION)
+        _auto_refresh(ed)
+        _top_up(ed)
+        _auto_sync()
+        if behind := i18n.missing():
+            _auto_settle(behind)
+    else:
+        _resume(u, back=True)
 
 
 @app.get("/api/state")
@@ -1424,16 +1533,8 @@ def state():
     ed = _here(store.read_json(store.EDITION))
     asks = store.read_json(store.ASKS) or []
     behind = {} if store.is_sample() else i18n.missing()
-    if not store.is_sample() and (accounts.prefs() or {}).get("lang_to") and not (_jobs.get((store.uid(), "retell")) or {}).get("running"):
-        try:   # a switch whose job was lost (the server restarted): take it up again
-            _start("retell", _settle)
-        except HTTPException:
-            pass
-    if not store.is_sample() and (accounts.get() is None or accounts.get()["status"] == "ready"):
-        _auto_refresh(ed)
-        _auto_sync()
-        if behind:
-            _auto_settle(behind)
+    if not store.is_sample():
+        _back()
     out = {
         "portrait": prof.get("portrait"), "lanes": lanes, "focus": prof.get("focus"),
         "set_aside": [{"what": s["what"], "n": len(s["ranks"]), "why": s["why"]} for s in prof.get("set_aside", [])],
@@ -1559,15 +1660,7 @@ def ear_view():
 @app.post("/api/ear/label")
 def ear_relabel():
     """Another name for the listener's taste, when the one they got doesn't sound like them."""
-    if why := llm.unavailable():
-        raise HTTPException(409, why)
-    p = accounts.prefs()
-    today = time.strftime("%Y-%m-%d")
-    n = p.get("label_rolls", {}).get(today, 0)
-    if n >= LABEL_ROLLS:
-        raise HTTPException(429, i18n.tr("今天换了好几次了，明天再换"))
     _start("label", _label)
-    accounts.set_prefs(store.uid(), label_rolls={today: n + 1})
     return jobs()
 
 
@@ -1582,10 +1675,9 @@ class RefreshReq(BaseModel):
 
 @app.post("/api/refresh")
 def refresh(body: RefreshReq | None = None):
-    why = llm.unavailable()
-    if why:
-        raise HTTPException(503, why)
     only = set(body.lanes) if body and body.lanes else None
+    if llm.unavailable():   # new picks come when there is room for them; what plays meanwhile doesn't wait for that
+        raise HTTPException(503, i18n.tr("现在有点忙，过一会儿再试"))
     _start("refresh", lambda log: edition.build(log=log, only=only) and None)
     return jobs()
 
@@ -1594,14 +1686,16 @@ class Ask(BaseModel):
     q: str
 
 
+ASKS_PER_DAY = 200   # from one address, whoever's accounts they are
+
+
 @app.post("/api/ask")
-def ask_(body: Ask):
+def ask_(body: Ask, request: Request):
     q = body.q.strip()
     if not q:
         raise HTTPException(400, "empty")
-    why = llm.unavailable()
-    if why:
-        raise HTTPException(503, why)
+    if store.uid() != store.OWNER and not _within("ask", _ip(request), ASKS_PER_DAY, 86400):
+        raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试"))
     _start("ask", lambda log: ask.run(q, log=log) and None)
     return jobs()
 
@@ -1643,9 +1737,32 @@ def feedback(f: Feedback):
     # "不要" stays here: a dislike on YouTube would also steer YouTube's own recommendations.
     if f.action == "like":
         sync = _queue_rate(f.vid, "like")
+        _start_hearts()
     elif prev and prev["action"] == "like":
         sync = _queue_rate(f.vid, "none")
     return {"ok": True, "sync": sync}
+
+
+def _start_hearts() -> None:
+    """A song liked here is looked up, and for a listener whose likes live here it joins the library; with enough of
+    them their first stations are made without being asked for."""
+    uid = store.uid()
+
+    def job(log):
+        for r in store.db().execute("select vid from feedback where uid=? and action='like' order by ts desc limit 5", (uid,)).fetchall():
+            shelf._quiet(ytm.track, r["vid"])
+        u = accounts.get(uid)
+        if not u or _can_read(u) or store.read_json(store.PROFILE) or not library.adopt():
+            return
+        n = sum(1 for t in library.load() if not t["long"])
+        if n >= MIN_LIKES:
+            _start("setup", _setup)
+        elif u["status"] == "new":
+            accounts.set_status(uid, "thin")
+    try:
+        _start("hearts", job)
+    except HTTPException:
+        pass   # the one running, or the next, takes it in
 
 
 class Play(BaseModel):
@@ -1715,7 +1832,7 @@ def _wont_play() -> list[str]:
     left = {t["vid"] for t in where.sift(mine, fetch=False, at=at, own=True)}
     drop += [t["vid"] for t in mine if t["vid"] not in left]
     p = accounts.prefs()
-    if thin and not llm.unavailable() and time.time() - p.get("refilled", 0) > 7 * 86400:
+    if thin and not llm.unavailable() and time.time() - p.get("refilled", 0) > REFILL_H * 3600:
         try:
             _start("refresh", lambda log: edition.build(log=log, only=thin) and None)
             accounts.set_prefs(store.uid(), refilled=time.time())
@@ -1753,7 +1870,7 @@ def history_import(h: HistoryReq):
     return {"ok": True, "songs": len(out["songs"]), "jobs": jobs()}
 
 
-MAX_PAGES = 3
+MAX_PAGES = 10
 
 
 class PageReq(BaseModel):
@@ -1857,14 +1974,14 @@ def playlist(p: PlaylistReq):
         raise HTTPException(400, i18n.tr("先在设置里连接 YouTube Music"))
     if not google.writes_back(uid):
         raise HTTPException(400, i18n.tr("先在设置里打开「同步喜欢」，知音才能往 YouTube 写歌单"))
-    vids = list(dict.fromkeys(p.vids))[:25]
+    vids = list(dict.fromkeys(p.vids))[:30]
     now, lang = dt.datetime.now(), i18n.of()
     date = now.strftime("%b %-d") if lang == "en" else f"{now.month}月{now.day}日"
     title = i18n.tr("知音 · {name} · {date}", name=p.name, date=date)
     try:
         pid = google.create_playlist(uid, title, i18n.tr("知音挑的歌"), vids)
     except google.QuotaExceeded:
-        raise HTTPException(429, i18n.tr("今天写入 YouTube 的额度用完了，{at} 后再存", at=_quota_reset()))
+        raise HTTPException(429, i18n.tr("YouTube 今天不收新歌单了，{at} 后再存", at=_quota_reset()))
     except (google.Revoked, google.NotConnected):
         raise HTTPException(401, i18n.tr("YouTube Music 的连接失效了，在设置里重新连接"))
     except httpx.HTTPError as e:
@@ -1875,7 +1992,7 @@ def playlist(p: PlaylistReq):
 @app.post("/api/setup")
 def setup():
     u = accounts.get()
-    if not u or u["status"] not in ("thin", "error", "new") or not _can_read(u):
+    if not u or u["status"] not in ("thin", "error", "new") or not (_can_read(u) or library.load()):
         raise HTTPException(400, i18n.tr("现在不需要重新准备"))
     _start("setup", _setup)
     return jobs()
@@ -2058,97 +2175,84 @@ def _read_app(link: str, lang: str) -> dict:
         raise HTTPException(422, _why(e, lang)) from None
 
 
-def _app_owner(key: str) -> dict | None:
-    """The account already made from this NetEase or QQ Music list, if any."""
-    link = library.app_link(key)
-    for u in accounts.users():
-        ne = (u.get("prefs") or {}).get("netease") or {}
-        if ne.get("key") == key or ne.get("link") == link:   # accounts read before keys were kept have the plain link
-            return u
-    return None
-
-
-def _use_app(uid: str, link: str, got: dict | None = None, key: str | None = None) -> None:
-    """This listener's stations come from their NetEase or QQ Music likes from now on; the first run starts."""
-    if (accounts.prefs(uid).get("netease") or {}).get("link") != link:   # another source: start over, never mix two
-        for k in FROM_YOUTUBE:
-            f = store.USERS / uid / store._PER_USER[k]
-            if f.is_dir():
-                shutil.rmtree(f)
-            else:
-                f.unlink(missing_ok=True)
-    accounts.set_prefs(uid, netease={"link": link, **({"key": key or got["key"]} if key or got else {})}, setup_fails=0,
-                      setup_issue=None)
+def _use_app(uid: str, link: str, got: dict | None = None) -> None:
+    """This listener's NetEase or QQ Music likes count from now on. Another list of the same kind takes the place of
+    the one before; what they like on YouTube or liked here stays."""
+    was = (accounts.prefs(uid).get("netease") or {}).get("link")
     with store.as_user(uid):
+        if was and was != link:
+            library.drop(library.app_of(was))
+        accounts.set_prefs(uid, netease={"link": link, **({"key": got["key"]} if got else {})}, setup_fails=None, setup_issue=None)
+        if was and was != link:   # the stations were made from the other list
+            for k in ("PROFILE", "EDITION", "IDENT"):
+                store.USERS.joinpath(uid, store._PER_USER[k]).unlink(missing_ok=True)
         try:
-            _start("setup", lambda log: _setup(log, got))
+            if store.read_json(store.PROFILE):
+                _start("sync", _sync_likes)
+            else:
+                _start("setup", lambda log: _setup(log, got))
         except HTTPException:
-            pass
+            accounts.set_status(uid, "building")   # what runs now doesn't know of it: it starts again when that ends
 
 
 @app.post("/api/netease")
 def app_use(b: LinkReq):
-    """Stations from the listener's NetEase or QQ Music likes instead of YouTube's, for an account that has none yet."""
+    """A listener's NetEase or QQ Music likes, next to whatever they have here already."""
     u = accounts.get()
     if store.is_sample() or not u:
         raise HTTPException(403)
-    # too few YouTube likes is nothing to lose; likes still to be read from YouTube are
-    if u["status"] not in ("new", "thin", "error") or (google.connected(u["id"]) and u["status"] != "thin"):
-        raise HTTPException(409, i18n.tr("这个账号已经在用别的喜欢了"))
     got = _read_app(b.link, i18n.of())
     _use_app(u["id"], library.app_link(got["key"]), got)
     return {"me": _me(), "jobs": jobs()}
 
 
-_link_joins: dict[str, list[float]] = {}
-LINK_JOINS_PER_DAY = 2
+@app.post("/api/netease/drop")
+def app_drop():
+    """The NetEase or QQ Music list stops counting, and its songs leave."""
+    uid, ne = store.uid(), _app_likes()
+    if ne:
+        library.drop(library.app_of(ne))
+        accounts.set_prefs(uid, netease=None)
+    return {"me": _me()}
+
+
+LINK_JOINS_PER_DAY = 100   # each may cost a dollar or two of Claude; the pool is the real ceiling
+STARTS_PER_DAY = 500       # an account with nothing in it costs nothing
 
 
 @app.post("/api/card/follow")
 def card_follow(b: LinkReq, request: Request):
-    """From a NetEase or QQ Music card to weekly stations. The link is the account: no Google, which most listeners
-    of these apps can't reach or don't have. This browser's session (and a link for another device, in Settings) is
-    how they come back. With every seat taken, Google puts them on the waitlist, the link waiting in a signed cookie."""
+    """From a NetEase or QQ Music list to an account. The link is the way in: no Google, which most listeners of these
+    apps can't reach or don't have. This browser's session is how they come back, and a Google account or a link for
+    another device, whenever they want one."""
     lang = i18n.from_request(request)
-    app_ = library.app_of(b.link)
-    try:
-        library.APPS[app_].parse(b.link)
-    except netease.Unreadable as e:
-        raise HTTPException(422, _why(e, lang)) from None
     if AUTH and accounts.session_uid(request.cookies.get(accounts.COOKIE)):
         app_use(b)
         return {"go": "/"}
-    seats = _seats_state()
-    if seats == "invite" or (seats == "full" and not google.configured()):
-        raise HTTPException(403, i18n.tr("现在只能通过朋友的邀请加入", lang) if seats == "invite" else i18n.tr("名额暂时满了，过几天再来", lang))
-    ref = _ref_cookie(request)
-    if seats == "open":
-        # only a list this browser had read (with enough songs) makes an account, and only one account per list: a
-        # seat can't be taken by a made-up link, and the same person can't open a second one from another browser
-        key = (cards.unsign(b.token) or {}).get("key")
-        if not key:
-            raise HTTPException(410, i18n.tr("这张唱片过期了，重新读一次歌单", lang))   # the page reads it again and retries
-        had = _app_owner(key)
-        if had:
-            raise HTTPException(409, i18n.tr("这份歌单已经开过知音了，用 Google 登录就能回去", lang) if had.get("google_sub")
-                                else i18n.tr("这份歌单已经开过知音了：在当初开的浏览器里打开就能回去，那边的设置里能生成在这台设备上登录的链接", lang))
-        store.count(f"join_{key.split(':')[0]}", ref)   # the list that was read, not the text sent with it
-        # each account's first setup is paid from the operator's key: a few per address a day, so a script can't
-        ip, now = request.client.host if request.client else "", time.time()
-        seen = _link_joins[ip] = [t for t in _link_joins.get(ip, []) if now - t < 86400]
-        if len(seen) >= LINK_JOINS_PER_DAY:
-            raise HTTPException(429, i18n.tr("今天从这里加入的有点多，明天再来", lang))
-        seen.append(now)
-        uid = accounts.create("")
-        accounts.set_prefs(uid, joined=True, lang=lang, sync_likes=False, ref=ref)
-        store.count("join_ok", ref)
-        _use_app(uid, library.app_link(key), key=key)
-        return _signed_in(JSONResponse({"go": "/"}), uid, request)
-    store.count(f"join_{app_}", ref)
-    r = JSONResponse({"go": "/auth/google/start?mode=join&src=163"})
-    r.set_cookie("zy_n", cards.sign({"link": b.link, "exp": time.time() + 900}), max_age=900, httponly=True,
-                 samesite="lax", secure=google.public_url().startswith("https"))
-    return r
+    if not _joining():
+        raise HTTPException(403, i18n.tr("现在只能通过朋友的邀请加入", lang))
+    got = _read_app(b.link, lang)
+    if not _within("join", _ip(request), LINK_JOINS_PER_DAY, 86400):
+        raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", lang))
+    store.count(f"join_{got['key'].split(':')[0]}", _ref_cookie(request))
+    uid = _new_account(request)
+    _use_app(uid, library.app_link(got["key"]), got)
+    return _signed_in(JSONResponse({"go": "/"}), uid, request)
+
+
+@app.post("/api/start")
+def start_bare(request: Request):
+    """An account with nothing in it: it begins with the songs they like here."""
+    if AUTH and accounts.session_uid(request.cookies.get(accounts.COOKIE)):
+        return {"ok": True}
+    lang = i18n.from_request(request)
+    if not _joining():
+        raise HTTPException(403, i18n.tr("现在只能通过朋友的邀请加入", lang))
+    if not _within("start", _ip(request), STARTS_PER_DAY, 86400):
+        raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", lang))
+    store.count("join_here", _ref_cookie(request))
+    uid = _new_account(request)
+    return _signed_in(JSONResponse({"ok": True, "uid": uid}), uid, request)
 
 
 class InviteReq(BaseModel):
@@ -2203,14 +2307,7 @@ def admin_page():
 
 @app.get("/player")
 def player_page():
-    """The next front page, for the owner to judge first."""
-    _back_office()
-    html = (WEB / "player.html").read_text(encoding="utf-8")
-    for f in ("player.css", "i18n.js", "player.js"):
-        html = html.replace(f"/static/{f}", f"/static/{f}?v={int((WEB / f).stat().st_mtime)}")
-    lang = i18n.of()
-    html = html.replace('<html lang="zh-Hans">', f'<html lang="{lang}" data-lang="{lang}" data-uid="{store.uid()}">')
-    return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "strict-origin-when-cross-origin"})
+    return RedirectResponse("/", 303)   # where the front page was tried out first
 
 
 @app.get("/api/admin")
@@ -2218,7 +2315,7 @@ def admin_data():
     _back_office()
     jobs_ = [{"uid": uid, "kind": kind, "running": j["running"], "started": j["started"], "ended": j.get("ended"), "failed": bool(j["error"])}
              for (uid, kind), j in list(_jobs.items())]
-    return JSONResponse(admin.everything({"of": SEATS, "left": _seats_left(), "state": _seats_state()}, jobs_),
+    return JSONResponse(admin.everything({"of": SEATS, "left": _yt_places(), "open": _joining()}, jobs_),
                         headers={"Cache-Control": "no-store"})
 
 
@@ -2348,11 +2445,13 @@ class QueueReq(BaseModel):
 
 
 @app.post("/api/queue-link")
-def queue_link(q: QueueReq):
+def queue_link(q: QueueReq, request: Request):
     """Anonymous temporary playlist: youtube.com/watch_videos answers 303 with a TLGG list id that
     music.youtube.com also plays (and offers to save). No account access needed."""
     import httpx
     from urllib.parse import parse_qs, urlparse
+    if not _within("queue", _ip(request), 200, 3600):
+        raise HTTPException(429, i18n.tr("现在有点忙，过一会儿再试", i18n.from_request(request)))
     vids = q.vids[:50]
     r = httpx.get("https://www.youtube.com/watch_videos", params={"video_ids": ",".join(vids)},
                   follow_redirects=False, timeout=15)
@@ -2402,12 +2501,41 @@ def more(vid: Annotated[str, Query(pattern=VID)], exclude: str = ""):
     return _for_reader({"tracks": where.sift(out)[:15]})
 
 
+_sample_home: dict[tuple, tuple[float, dict]] = {}
+
+
 @app.get("/api/home")
 def home():
     """Everything a player shows (shelf.py): the library, today's list, the kinds, the songs waiting to be met."""
-    if not store.is_sample() and not (accounts.prefs() or {}).get("player"):
+    if store.is_sample():
+        k = (store.uid(), i18n.of(), time.strftime("%Y-%m-%d"))
+        if k not in _sample_home or time.time() - _sample_home[k][0] > 1800:
+            for old in [x for x in _sample_home if x[2] != k[2]]:
+                del _sample_home[old]
+            _sample_home[k] = time.time(), shelf.home()
+        return {**_sample_home[k][1], "me": _me()}
+    if not (accounts.prefs() or {}).get("player"):
         accounts.set_prefs(store.uid(), player=True)   # from now on their songs are matched in the background
-    return shelf.home()
+    _back()
+    return {**shelf.home(), "me": _me(), "job": _job_view("setup")}
+
+
+@app.get("/api/me")
+def me():
+    """Who is listening and how far their first run has got, for the page to ask often."""
+    return {"me": _me(), "job": _job_view("setup"), "jobs": jobs()}
+
+
+@app.get("/api/near")
+def near(lane: Annotated[str, Query(max_length=80)] = "", vid: Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{0,64}$")] = "", skip: Annotated[str, Query(max_length=8000)] = ""):
+    """Songs they haven't got, near one kind of music or one song."""
+    return {"songs": shelf.near(lane or None, vid or None, [v for v in skip.split(",") if v])}
+
+
+@app.get("/api/hidden")
+def hidden():
+    """What they turned away, to take back (feedback "undo", mine/hush 0)."""
+    return shelf.refused()
 
 
 Id = Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{4,64}$")]

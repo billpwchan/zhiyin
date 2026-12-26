@@ -65,10 +65,13 @@ def _line(t):
     return f"{t['rank']}\t{t['title']}\t{arts}{alb}\t{t['type']}\t{t['dur']}s"
 
 
+READ_MOST = 3000   # the newest songs Claude goes through one by one; older ones are there to play all the same
+
+
 def tag(force: bool = False, batch: int = 100, workers: int = 4) -> dict:
     tracks = [t for t in library.load() if not t["long"]]
     tags = {} if force else (store.read_json(store.TAGS) or {})
-    todo = [t for t in tracks if t["vid"] not in tags]
+    todo = [t for t in tracks[:READ_MOST] if t["vid"] not in tags]
     chunks = [todo[i:i + batch] for i in range(0, len(todo), batch)]
 
     def run(chunk):

@@ -76,9 +76,9 @@ def create(name: str) -> str:
     return uid
 
 
-def joined() -> int:
-    """Listeners who took an open seat (not the owner's own accounts, not invited friends)."""
-    return store.db().execute("select count(*) from users where json_extract(prefs, '$.joined') = 1").fetchone()[0]
+def with_google() -> int:
+    """Accounts tied to a Google account now."""
+    return store.db().execute("select count(*) from users where google_sub is not null").fetchone()[0]
 
 
 def invite(name: str, uid: str | None = None) -> str:

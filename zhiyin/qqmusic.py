@@ -15,15 +15,14 @@ from urllib.parse import parse_qs, quote, urlsplit
 import httpx
 
 from . import store
-from .netease import Unreadable
+from .netease import CARD_SONGS, Unreadable
 
 API = "https://u.y.qq.com/cgi-bin/musicu.fcg"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                          "Chrome/130.0 Safari/537.36", "Referer": "https://y.qq.com/"}
 COMM = {"ct": 24, "cv": 0, "format": "json", "inCharset": "utf-8", "outCharset": "utf-8", "notice": 0,
         "platform": "yqq.json", "needNewCode": 1, "uin": 0}   # what y.qq.com sends for a visitor who isn't signed in
-MAX_SONGS = 3000
-MIN_SONGS = 20
+MAX_SONGS = 10_000
 PAGE = 1000
 LIKES = 201   # every listener's 我喜欢 is this folder of theirs
 _gate = threading.BoundedSemaphore(3)
@@ -131,9 +130,10 @@ def _estimate(tracks: list[dict], since: str | None, until: str | None) -> None:
         t["liked_est"] = d
 
 
-def likes(text: str) -> dict:
+def likes(text: str, card: bool = False) -> dict:
     """{"key": which list, "tracks": newest first, in the library's shape, "total": songs in the list}, as
     netease.likes. `ne` and `ne_ar` hold QQ Music's song id and singer mids (the names came with NetEase)."""
+    most = CARD_SONGS if card else MAX_SONGS
     if not _gate.acquire(timeout=30):
         raise Unreadable("upstream", app="qq")
     try:
@@ -148,17 +148,17 @@ def likes(text: str) -> dict:
                 raise Unreadable("link", app="qq")   # no such playlist (-100006)
             if "隐私" in (info.get("title") or "") or (total and not songs):
                 raise Unreadable("private", app="qq")
-            if total < MIN_SONGS:
-                raise Unreadable("few", total, app="qq")
+            if not total:
+                raise Unreadable("few", app="qq")
             begin, more = PAGE, d.get("hasmore")
-            while more and begin < min(total, MAX_SONGS):   # offsets count the whole list, taken-down songs too
+            while more and begin < min(total, most):   # offsets count the whole list, taken-down songs too
                 d = _diss(c, which, begin)
                 songs += d.get("songlist") or []
                 begin, more = begin + PAGE, d.get("hasmore")
     finally:
         _gate.release()
     tracks = []
-    for s in songs[:MAX_SONGS]:
+    for s in songs[:most]:
         name = s.get("title") or s.get("name")
         if not name or not s.get("mid"):
             continue
@@ -172,8 +172,8 @@ def likes(text: str) -> dict:
                        "liked_est": None, "released": pub if year else None, "source": "qq", "long": False,
                        "pic": f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{al['mid']}.jpg" if al.get("mid") else "",
                        "year": year, "pop": None, "ne": s.get("id") or s["mid"], "ne_ar": [a["mid"] for a in singers if a.get("mid")]})
-    if len(tracks) < MIN_SONGS:
-        raise Unreadable("few", len(tracks), app="qq")
+    if not tracks:
+        raise Unreadable("few", app="qq")
     _estimate(tracks, _day(info.get("ctime")), _day(info.get("mtime")))
     key = f"qq:u:{ref}" if kind == "user" else f"qq:p:{ref}"
     return {"key": key, "owner": None, "tracks": tracks, "total": total}

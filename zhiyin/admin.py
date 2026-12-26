@@ -148,8 +148,8 @@ def _has(table: str) -> bool:
 def todos(folk: list[dict], h: dict, waiting: dict) -> list[dict]:
     """What the owner would act on, each with a key that changes when the matter does, so "later" lasts until then."""
     out = []
-    if waiting["n"] and h["seats"]["left"] and (waiting["told"] or 0) < (_ts(waiting["to"]) or 0):
-        out.append({"kind": "waiting", "key": f"waiting:{waiting['n']}:{waiting['to']}", **waiting, "left": h["seats"]["left"]})
+    if waiting["n"] and h["seats"]["open"] and (waiting["told"] or 0) < (_ts(waiting["to"]) or 0):
+        out.append({"kind": "waiting", "key": f"waiting:{waiting['n']}:{waiting['to']}", **waiting})
     stuck = [p for p in folk if p["status"] == "error" and p["fails"] >= STUCK_TRIES and p["issue"] != "nochannel" and p["google"] != "revoked"]
     if stuck:
         out.append({"kind": "stuck", "key": "stuck:" + ",".join(f"{p['no']}x{p['fails']}" for p in stuck),
@@ -200,8 +200,8 @@ def everything(seats: dict, jobs: list[dict]) -> dict:
 # ---------- questions of the owner's own ----------
 TABLES = """create table visits(day text, step text, source text, n integer);
 -- daily counts of what happened on the site. step: visit 打开网站, yt_down 连不上 YouTube, sample_play 试听示例, card_try 贴歌单链接,
--- card_made 画出唱片, card_private 歌单没公开, card_few 歌单太少, join_start 点了用 Google 加入, join_ok 注册, join_full 名额满,
--- join_noscope 没给 YouTube 权限, first_disc 出了唱片, named 口味起了名字, thin 喜欢太少, ready 拿到第一期电台, setup_error 准备失败,
+-- card_made 画出唱片, card_private 歌单没公开, card_few 歌单太少, join_start 点了用 Google 加入, join_here 没带歌单、直接挑歌开始, join_ok 注册, join_full 名额满 (2026-12-27 起不再有),
+-- join_noscope 注册了但没给 YouTube 权限, first_disc 出了唱片, named 口味起了名字, thin 喜欢太少, ready 拿到第一期电台, setup_error 准备失败,
 -- share_open 打开分享, vs_make 做好友对比. source: where the visitor came from (direct 直接打开; zhihu and every zh-… are 知乎, each zh-… one answer there; qr the code on a record)
 create table people(no integer, joined text, last_seen text, door text, lang text, status text, likes integer, usd real, phone integer);
 -- one row per account; no 0 is the owner. door: youtube, 163, qq, none. status: ready, thin 喜欢太少, error 准备失败, new

@@ -11,7 +11,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 def _keys() -> set[str]:
     """Every string the pages look up: t('…') in the scripts, data-i18n* in the markup."""
     keys = set()
-    for f in ("app.js", "player.js", "gate.html"):
+    for f in ("app.js", "account.js", "player.js", "gate.html"):
         src = (WEB / f).read_text()
         keys |= {m.group(2) for m in re.finditer(r"\bt\((['`])((?:\\.|(?!\1).)*)\1", src)}
     for f in ("index.html", "gate.html"):
@@ -83,7 +83,7 @@ def test_each_account_keeps_its_own_language_and_reads_its_own_script(monkeypatc
     # the song it quotes is shown in the reader's script too, like every title on the page
     assert st["me"]["lang"] == "zh-Hant" and st["portrait"]["headline"] == "從〈後來〉開始的聽感"
     assert (st["edition"]["lanes"][0]["name"], st["edition"]["lanes"][0]["when"]) == ("日光律動", "想動一動的時候")
-    assert '<html lang="zh-Hant" data-lang="zh-Hant">' in c.get("/").text
+    assert f'<html lang="zh-Hant" data-uid="{b}" data-lang="zh-Hant">' in c.get("/").text
     c.cookies.set(accounts.COOKIE, accounts.new_session(a))
     assert c.get("/api/state", headers={"X-Zhiyin-Uid": a}).json()["portrait"]["headline"] == "从〈后来〉开始的听感"
 
@@ -296,7 +296,9 @@ def test_a_switch_happens_even_when_claude_fails_and_the_rest_follows_later(monk
 
 
 def test_text_written_in_the_old_language_after_a_switch_is_put_into_the_new_one(monkeypatch):
-    from zhiyin import store
+    from zhiyin import server, store
+    for job in ("_top_up", "_auto_sync"):   # (a job under way would settle it when it ends)
+        monkeypatch.setattr(server, job, lambda *a: None)
     calls = []
     _translator(monkeypatch, calls)
     uid = _listener("B")

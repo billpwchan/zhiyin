@@ -29,7 +29,7 @@ def folk(monkeypatch):
 
 
 def test_shows_no_one_by_name_address_or_song(folk):
-    d = json.dumps(admin.everything({"of": 9, "left": 3, "state": "open"}, []), ensure_ascii=False)
+    d = json.dumps(admin.everything({"of": 9, "left": 3, "open": True}, []), ensure_ascii=False)
     for secret in ("Somebody", "example.com", "Waiting Person", "Their Secret Song", "Their Artist", folk):
         assert secret not in d
     assert "My Song" in d   # the owner's own listening is the owner's
@@ -60,7 +60,7 @@ def test_numbers_last(folk):
 
 
 def test_a_matter_put_off_returns_when_it_changes(folk):
-    seats = {"of": 9, "left": 3, "state": "open"}
+    seats = {"of": 9, "left": 3, "open": True}
     t = next(x for x in admin.everything(seats, [])["todos"] if x["kind"] == "waiting")
     admin.later(t["key"])
     assert not [x for x in admin.everything(seats, [])["todos"] if x["kind"] == "waiting"]
@@ -136,4 +136,4 @@ def test_a_question_whose_query_fails_is_mended_once(folk, monkeypatch):
 
 def test_an_empty_last_look_does_not_shut_the_owner_out(folk):
     store.kv_set("admin:seen", None)
-    assert admin.everything({"of": 9, "left": 3, "state": "open"}, [])["seen"] is not False
+    assert admin.everything({"of": 9, "left": 3, "open": True}, [])["seen"] is not False

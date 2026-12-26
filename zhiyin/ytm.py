@@ -1,3 +1,4 @@
+import contextvars
 import hashlib
 import json
 import os
@@ -8,31 +9,44 @@ import time
 import httpx
 from ytmusicapi import YTMusic
 
-from . import store
+from . import i18n, store
 from .text import dur_s
 
 _local = threading.local()
 _lock = threading.Lock()
-_last = [0.0]
-MIN_GAP = 0.25  # seconds between requests across all threads; YouTube starts returning 429s on bursts
+RATE = 4        # requests a second across all threads, over any while: YouTube starts returning 429s on more
+BURST = 8       # what a page somebody is looking at may ask for at once, out of what wasn't used just before
+_bucket = [float(BURST), 0.0]   # what is left of it, and when that was counted
+# work nobody is looking at (stations, first runs, a morning's playlists) runs with this set, and lets a click go first
+behind: contextvars.ContextVar[bool] = contextvars.ContextVar("behind", default=False)
 
 DAY = 86400
 
 
-# Titles and artist names are read the way YouTube Music shows them in this interface language (one per server:
-# zh_TW shows Chinese artists in Chinese); the region decides what is available. An empty region lets YouTube go
+# Titles and artist names are read the way YouTube Music shows them in this interface language (zh_TW shows Chinese
+# artists in Chinese, and Adele as 愛黛兒, so somebody reading in English gets English); the region decides what is available. An empty region lets YouTube go
 # by the requesting IP.
 LANGUAGE = os.environ.get("ZHIYIN_YT_LANGUAGE", "en")
 REGION = os.environ.get("ZHIYIN_YT_REGION", "")
 
 
-def client(auth: bool = False, lang: str = LANGUAGE) -> YTMusic:
+def _lang() -> str:
+    return "en" if LANGUAGE != "en" and i18n.of() == "en" else LANGUAGE
+
+
+def _in(key: str) -> str:
+    """The cache's key for something read in the listener's language."""
+    return key if _lang() == LANGUAGE else f"{key}|{_lang()}"
+
+
+def client(auth: bool = False, lang: str | None = None) -> YTMusic:
     """ytmusicapi's search and artist-page parsers only work reliably in English (zh_TW artist search returns
     nothing), so those calls use lang="en"."""
     if auth:
         if not store.AUTH.exists():
             raise RuntimeError("YouTube Music auth not set up: run `uv run zhiyin auth` first")
         return YTMusic(str(store.AUTH), language=LANGUAGE, location=REGION)
+    lang = lang or _lang()
     key = f"yt_{lang}"
     yt = getattr(_local, key, None)
     if yt is None:
@@ -42,11 +56,20 @@ def client(auth: bool = False, lang: str = LANGUAGE) -> YTMusic:
 
 
 def _pace():
-    with _lock:
-        wait = _last[0] + MIN_GAP - time.time()
-        if wait > 0:
-            time.sleep(wait)
-        _last[0] = time.time()
+    """Wait for a turn. A page takes what the bucket holds; background work draws only from a full one, so it keeps to
+    the same rate and leaves the burst to pages, but never waits longer than ten seconds for them."""
+    began = time.monotonic()
+    while True:
+        with _lock:
+            now = time.monotonic()
+            _bucket[0] = min(float(BURST), _bucket[0] + (now - _bucket[1]) * RATE)
+            _bucket[1] = now
+            need = BURST if behind.get() and now - began < 10 else 1
+            if _bucket[0] >= need:
+                _bucket[0] -= 1
+                return
+            wait = (need - _bucket[0]) / RATE
+        time.sleep(wait)
 
 
 def _cached(kind: str, key: str, ttl: float, fn):
@@ -110,7 +133,7 @@ def radio(vid: str, limit: int = 50) -> dict:
     def fn():
         wp = client().get_watch_playlist(videoId=vid, radio=True, limit=limit)
         return {"related": wp.get("related"), "tracks": [x for x in (_track(t) for t in wp.get("tracks", [])) if x]}
-    return _cached("radio", vid, 7 * DAY, fn)
+    return _cached("radio", _in(vid), 7 * DAY, fn)
 
 
 def related(browse_id: str) -> dict:
@@ -132,7 +155,7 @@ def related(browse_id: str) -> dict:
                 elif c.get("browseId", "").startswith("UC") and not c.get("playlistId"):
                     out["artists"].append({"name": c.get("title"), "id": c["browseId"]})
         return out
-    return _cached("related", browse_id, 14 * DAY, fn)
+    return _cached("related", _in(browse_id), 14 * DAY, fn)
 
 
 def artist(channel_id: str) -> dict:
@@ -153,6 +176,26 @@ def artist(channel_id: str) -> dict:
     return _cached("artist", channel_id, 3 * DAY, fn)
 
 
+def artist_all(channel_id: str) -> dict:
+    """Everything on an artist's page: the songs people play most (a hundred, not the five it opens with) and
+    every record, newest first, each with its sleeve."""
+    def fn():
+        y = client()
+        a = client(lang="en").get_artist(channel_id)
+        songs = []
+        if pid := (a.get("songs") or {}).get("browseId"):
+            songs = _quiet(lambda: y.get_playlist(pid, limit=100)["tracks"]) or []
+        releases = []
+        for k in ("albums", "singles"):
+            sec = a.get(k) or {}
+            got = (_quiet(y.get_artist_albums, sec["browseId"], sec["params"]) if sec.get("params") else None) or sec.get("results", [])
+            for r in got:
+                th = r.get("thumbnails") or []
+                releases.append({"kind": k, "title": r.get("title"), "id": r.get("browseId"), "year": r.get("year"), "thumb": th[-1]["url"] if th else None})
+        return {"songs": [x for x in (_track(t) for t in songs or (a.get("songs") or {}).get("results", [])) if x], "releases": releases}
+    return _cached("artistall", _in(channel_id), 3 * DAY, fn)
+
+
 def album(browse_id: str) -> dict:
     def fn():
         a = client().get_album(browse_id)
@@ -168,14 +211,19 @@ def album(browse_id: str) -> dict:
                     x["artists"] = [{"name": r.get("name"), "id": r.get("id")} for r in (a.get("artists") or [])]
                 tracks.append(x)
         return {"title": a.get("title"), "year": a.get("year"), "type": a.get("type"), "tracks": tracks}
-    return _cached("album", browse_id, 30 * DAY, fn)
+    return _cached("album", _in(browse_id), 30 * DAY, fn)
+
+
+def _face(thumbs: list | None) -> str | None:
+    """An artist's picture from a search result, at the size their own page has it."""
+    return re.sub(r"=w\d+-h\d+", "=w544-h544", thumbs[-1]["url"]) if thumbs else None
 
 
 def search(query: str, kind: str = "songs", limit: int = 10) -> list:
     def fn():
         res = client(lang="en").search(query, filter=kind, limit=limit)
         if kind == "artists":
-            return [{"name": r.get("artist"), "id": r.get("browseId")} for r in res if r.get("browseId")]
+            return [{"name": r.get("artist"), "id": r.get("browseId"), "thumb": _face(r.get("thumbnails"))} for r in res if r.get("browseId")]
         return [x for x in (_track(r) for r in res) if x]
     return _cached("search", f"{kind}:{query}", 14 * DAY, fn)
 
@@ -200,7 +248,7 @@ def playlist(pid: str, limit: int = 150) -> dict:
         except Exception:
             return {"title": None, "tracks": []}
         return {"title": p.get("title"), "tracks": [x for x in (_track(t) for t in p.get("tracks") or []) if x]}
-    return _cached("playlist", pid, 7 * DAY, fn)
+    return _cached("playlist", _in(pid), 7 * DAY, fn)
 
 
 def song(vid: str) -> dict:
@@ -221,16 +269,20 @@ def track(vid: str) -> dict | None:
         wp = client().get_watch_playlist(videoId=vid, limit=1)
         ts = [x for x in (_track(t) for t in wp.get("tracks", [])) if x and x["vid"] == vid]
         return ts[0] if ts else None
-    return _cached("track", vid, 90 * DAY, fn)
+    return _cached("track", _in(vid), 90 * DAY, fn)
 
 
 def cached(kind: str, key: str) -> dict | None:
-    """What song(), track() and the like last fetched, from the cache only, never the network: None if never."""
-    path = store.CACHE / kind / f"{hashlib.sha1(key.encode()).hexdigest()[:16]}.json"
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
+    """What song(), track() and the like last fetched, from the cache only, never the network: None if never. Read in
+    the listener's language when there is one, else as it was read for somebody else: a name in the other script is
+    better than a song that isn't there."""
+    keys = dict.fromkeys((_in(key), key, f"{key}|en")) if kind in ("track", "album", "artistall") else (key,)
+    for k in keys:
+        try:
+            return json.loads((store.CACHE / kind / f"{hashlib.sha1(k.encode()).hexdigest()[:16]}.json").read_text())
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 COVER_HOSTS = ("i.ytimg.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "y.gtimg.cn")

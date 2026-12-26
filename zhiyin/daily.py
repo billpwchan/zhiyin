@@ -1,4 +1,4 @@
-"""Today's playlist: one playlist in the listener's own YouTube Music, its songs changed every morning.
+"""Today's list, and the same list as a playlist in the listener's own YouTube Music, its songs changed every morning.
 
 It plays where the web page can't: a locked phone, the car, offline. Thirty songs, about two hours: songs they have
 never played, a few met before that get another hearing, and their own likes around them, in an order where each song
@@ -13,7 +13,7 @@ from collections import Counter
 import httpx
 
 from . import accounts, audio, candidates, google, i18n, library, quality, rotation, store, where, ytm
-from .text import fold, song_key
+from .text import fold, is_version, song_key
 
 N_NEW, N_AGAIN, N_MINE = 8, 5, 17
 MIN_FIT = 0.75        # of 270 picks heard first in the app, those the editor rated 0.70-0.75 were liked 1 time in 24
@@ -79,8 +79,53 @@ def _ago(date: str, now: float) -> float:
     return (now - time.mktime(time.strptime(date, "%Y-%m-%d"))) / DAY
 
 
+def _edition() -> list[dict]:
+    """The songs in the stations now, as they were picked."""
+    ed = store.read_json(store.EDITION) or {"lanes": []}
+    return [{**p, "kind": "new", "lane": l["key"], "views": 0} for l in ed["lanes"] for p in l["picks"]]
+
+
+def nearby(n: int, seeds: list[dict] | None = None, skip=(), langs: list[str] | None = None, rng: random.Random | None = None) -> list[dict]:
+    """Songs they haven't got that YouTube Music plays after theirs, those that come up after several of them first.
+    What there is before Claude has read a listener's taste, and when a kind of music has run out of picks."""
+    rng = rng or random.Random(f"{store.uid()}|{time.strftime('%Y-%m-%d')}")
+    known = candidates.Known(library.load(), store.read_json(store.PROFILE) or {"lanes": []})
+    known.just_shown = set()
+    if seeds is None:   # the newest few, and a few from anywhere
+        own = [t for t in sorted(library.load(), key=lambda t: t["rank"]) if not t["long"] and t["type"] in ("ATV", "OMV", "UGC")]
+        seeds = own[:3] + rng.sample(own[3:], min(4, len(own[3:])))
+
+    def after(t):
+        try:
+            return ytm.radio(t["vid"])["tracks"]
+        except Exception:   # noqa: BLE001 - a song YouTube has no radio for: the others bring enough
+            return []
+    with store.Pool(4) as ex:
+        radios = list(ex.map(after, seeds))
+    skip, got = set(skip) | {t["vid"] for t in seeds}, {}
+    for r in radios:
+        for pos, t in enumerate(r[1:]):
+            if (t["vid"] in skip or not t["artists"] or t["type"] not in ("ATV", "OMV") or not 90 <= (t["dur"] or 200) <= 600 or is_version(t["title"])
+                    or known.reject(t) or (langs and not candidates._lang_ok(t, langs))):
+                continue
+            c = got.setdefault(t["vid"], {**t, "kind": "new", "lane": None, "near": 0.0})
+            c["near"] += 1 / (1 + pos / 12)
+    out, seen = [], set()
+    for t in sorted(where.sift(list(got.values())), key=lambda t: -t["near"] - .5 * rng.random()):
+        a, key = _artist(t), song_key(t["title"])
+        if a in seen or key in seen:
+            continue
+        seen |= {a, key}
+        out.append({**t, "fit": MIN_FIT, "views": 0})
+        if len(out) >= n:
+            break
+    return out
+
+
 def pools(now: float) -> tuple[list[dict], list[dict], list[dict]]:
     """What a morning can choose from, best first: never played, met before without a verdict, their own likes."""
+    if store.is_sample():   # nobody's: the stations it came with, and its likes
+        return sorted(_edition(), key=lambda s: -s["fit"]), [], [{**t, "kind": "mine", "lane": (t["lanes"] or [None])[0]} for t in rotation.songs()]
     con, uid, days = store.db(), store.uid(), load()["days"]
     met = _met(days)
     names = {(fold(s["artist"].split(", ")[0]), song_key(s["title"])) for d in days for s in d["songs"]}
@@ -189,6 +234,8 @@ def arrange(new: list[dict], again: list[dict], mine: list[dict], n_mine: int, w
 
 
 def choose(now: float | None = None) -> list[dict]:
+    """A morning's list. It is full for everybody: what the editor picked first, and where there is little or nothing
+    of that yet, songs that play next to theirs."""
     now = now or time.time()
     rng = random.Random(f"{store.uid()}|{time.strftime('%Y-%m-%d', time.localtime(now))}")
     new, again, mine = pools(now)
@@ -199,9 +246,16 @@ def choose(now: float | None = None) -> list[dict]:
     names = {_artist(s) for s in pick}
     back = take([s for s in again if _artist(s) not in names], N_AGAIN, lambda s: s["fit"] + .08 * luck[s["vid"]])
     # their own: mostly what they want now, and a few they haven't met in a long while
-    mine = [s for s in mine if s["lanes"] or s["want"] > .5]
+    if any(s["lanes"] for s in mine):
+        mine = [s for s in mine if s["lanes"] or s["want"] > .5]
     pool = take(mine, 90, lambda s: s["want"] + .5 * luck[s["vid"]] + .12 * bool(s["again"]))
-    n_mine = N_MINE + (N_NEW - len(pick)) + (N_AGAIN - len(back))
+    short = max(N_NEW - len(pick), N_NEW + N_AGAIN + N_MINE - len(pick) - len(back) - len(pool))
+    if short > 0 and not store.is_sample():
+        met = {s["vid"] for d in load()["days"] for s in d["songs"]}
+        far = [s for s in nearby(short + len(names), skip=met, rng=rng) if _artist(s) not in names][:short]
+        luck |= {s["vid"]: rng.random() for s in far}
+        pick += far
+    n_mine = N_MINE + max(0, N_NEW - len(pick)) + (N_AGAIN - len(back))
     return arrange(pick, back, pool, n_mine, lambda s: s.get("want", 0) * .5 + .25 * luck[s["vid"]])
 
 

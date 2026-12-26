@@ -6,16 +6,16 @@
 </p>
 
 <p align="center">
-  A private radio built from the songs you liked on YouTube Music.<br>
-  Every week it brings a few stations of songs you haven't heard, and says why it picked each one.
+  A playlist every day, from songs you like.<br>
+  Some of it is yours already; the rest you haven't heard and probably will like, and it says why.
 </p>
 
 <p align="center">
-  <a href="https://zhiyin.billpwchan.art/?ref=github"><b>Try it in your browser</b></a> · sign in with Google, or first listen to a sample listener's stations
+  <a href="https://zhiyin.billpwchan.art/?ref=github"><b>Try it in your browser</b></a> · paste a NetEase or QQ Music link, connect YouTube Music, or just pick a few songs
 </p>
 
 <p align="center">
-  Likes on NetEase Cloud Music or QQ Music? <a href="https://zhiyin.billpwchan.art/card?ref=github">Paste a playlist link</a>: no sign-in, Claude names your taste and roasts it in one line.
+  Only want the roast? <a href="https://zhiyin.billpwchan.art/card?ref=github">Paste a playlist link</a>, and Claude names your taste and sums it up in one line.
 </p>
 
 <p align="center">
@@ -48,9 +48,14 @@ go out, so when it isn't sure, a station simply gets fewer songs (its best three
 
 ## What you get
 
-### A weekly edition
+### A list every day
 
-About eight stations, one per kind of music you actually play, up to eight songs each, with
+Thirty songs each day: some you liked, picked so that they sit well next to each other, and new ones between them. Liking one
+song is enough to begin; the list gets better as it learns more. When it ends, the music goes on with songs near the last one.
+
+### New songs for each kind of music
+
+Every week, about eight stations, one per kind of music you actually play, up to eight songs each, with
 one line on why each song is there. Full songs play through YouTube's own player, fading out into the next, with synced lyrics
 that can show a translation and romanization.
 
@@ -89,10 +94,10 @@ Song titles, artists and lyrics stay in their own language and script.
 
 ### If your likes are on NetEase Cloud Music or QQ Music
 
-Paste the link to your NetEase "My Liked Music", or to your QQ Music profile, at
-[/card](https://zhiyin.billpwchan.art/card) and you get a record in ten seconds, without signing in. "Start from this
-playlist" then makes it your library, without Google: this browser keeps you signed in, and Settings makes a link for
-your other devices. Each like is found on YouTube Music by artist, title and length (about four in five NetEase likes are, nine in ten of QQ Music's chart songs; the
+Paste the link to your NetEase "My Liked Music", to your QQ Music profile, or to any public playlist on the front page,
+and today's list plays seconds later, while the rest is still being read. There is no Google in it: this browser keeps
+you signed in, and Settings makes a link for your other devices. At [/card](https://zhiyin.billpwchan.art/card) the same
+link gives you a record to share in ten seconds, and no account. Each like is found on YouTube Music by artist, title and length (about four in five NetEase likes are, nine in ten of QQ Music's chart songs; the
 rest still count as songs you know), and the stations play there like everyone else's. NetEase's 听歌排行 tells it
 which old songs are your favourites; QQ Music shows nobody when a song was liked, so those dates are estimated from
 when the songs came out. Playing needs a network that reaches YouTube.

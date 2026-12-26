@@ -128,14 +128,45 @@ def test_a_tune_to_sing_over_is_not_the_song(monkeypatch):
     assert shelf.find_apple(song("h", "Hero", "Mariah Carey"))["id"] == "1"
 
 
-def test_the_next_front_page_is_the_owners_alone(here, monkeypatch):
+def test_the_front_page_is_the_player_for_everybody(here, monkeypatch):
     c = TestClient(server.app)
-    r = c.get("/player")
-    assert r.status_code == 200 and 'data-uid="owner"' in r.text and "/static/player.js?v=" in r.text
+    r = c.get("/")
+    assert r.status_code == 200 and 'data-uid="owner"' in r.text and "/static/player.js?v=" in r.text and "/static/account.js?v=" in r.text
+    assert c.get("/player", follow_redirects=False).headers["location"] == "/"
+    assert "/static/app.js?v=" in c.get("/ear").text and "/static/app.js?v=" in c.get("/card").text
     assert c.get("/api/catalog/fold", params={"q": "後來 Ａ"}).json() == {"q": "后来a"}
-    monkeypatch.setattr(store, "uid", lambda: "friend")
-    monkeypatch.setattr(store, "is_sample", lambda: False)
-    assert c.get("/player").status_code == 404
+    monkeypatch.setattr(server, "AUTH", True)
+    monkeypatch.setattr(server, "SAMPLE_ON", [server._install_sample()])
+    v = TestClient(server.app)                      # signed out: the sample listener's day, and nobody's account
+    assert 'data-uid=""' in v.get("/").text
+    h = v.get("/api/home", headers={"accept-language": "zh-CN"}).json()
+    assert h["me"]["sample"] and "ways" in h["me"] and v.get("/api/hidden").status_code == 401 and v.get("/api/asks").status_code == 401
+
+
+def test_what_they_turned_away_can_be_taken_back(here, monkeypatch):
+    c, v = TestClient(server.app), "x".ljust(11, "_")
+    say = {"vid": v, "title": "Loud", "artist": "Band", "artist_id": "UCband"}
+    assert c.post("/api/feedback", json={**say, "action": "dislike"}).status_code == 200
+    c.post("/api/feedback", json={"vid": "y".ljust(11, "_"), "title": "Any", "artist": "Crew", "artist_id": "UCcrew", "action": "dislike", "scope": "artist"})
+    r = c.get("/api/hidden").json()
+    assert [s["v"] for s in r["songs"]] == [v] and [(a["name"], a["id"]) for a in r["artists"]] == [("Crew", "UCcrew")]
+    c.post("/api/feedback", json={**say, "action": "undo"})
+    assert c.get("/api/hidden").json()["songs"] == []
+
+
+def test_a_list_made_from_one_heart_is_made_again_from_more(here, monkeypatch):
+    con, made = store.db(), []
+    monkeypatch.setattr(daily, "choose", lambda now=None: made.append(1) or [{**song("n", "New One", "Someone"), "kind": "new"}])
+
+    def hearts(n):
+        con.execute("delete from feedback")
+        con.executemany("insert into feedback(uid, vid, action, ts) values ('owner', ?, 'like', 1)", [(f"h{k:010d}",) for k in range(n)])
+        con.commit()
+        shelf.today()
+        return len(made)
+    assert [hearts(n) for n in (1, 2, 4, 5, 7)] == [1, 1, 2, 2, 3]
+    store.write_json(store.EDITION, {"id": "e", "created": time.time(), "lanes": [{"key": "k", "picks": []}]})
+    assert (shelf.today(), len(made))[1] == 4 and (shelf.today(), len(made))[1] == 4     # once more with the stations, then it stays
 
 
 def test_lists_asked_for_in_words_come_back_as_songs(here):
@@ -143,3 +174,75 @@ def test_lists_asked_for_in_words_come_back_as_songs(here):
                                    "picks": [{**song("n", "New One", "Someone"), "fit": .8, "reason": "慢"}]}])
     j = TestClient(server.app).get("/api/asks").json()
     assert j["running"] is False and j["asks"][0]["name"] == "雨夜开车回家" and j["asks"][0]["songs"][0]["why"] == "慢"
+
+
+def test_no_click_is_taken_for_a_press_on_the_whole_page():
+    """<html> carries data-uid and data-lang, so a bare [data-lang] is the nearest match for every click there is."""
+    for f in ("player.js", "account.js"):
+        js = (server.WEB / f).read_text()
+        assert "closest('[data-lang" not in js and "c('[data-lang" not in js and "c('[data-uid" not in js
+
+
+def test_names_are_read_in_english_for_somebody_reading_in_english(monkeypatch):
+    from zhiyin import i18n, ytm
+    asked = []
+
+    class Fake:
+        def __init__(self, language, location):
+            self.language = language
+
+        def get_watch_playlist(self, **k):
+            asked.append(self.language)
+            return {"tracks": [{"videoId": "names_en_zh", "title": "Hello", "artists": [{"name": "Adele" if self.language == "en" else "愛黛兒", "id": "UC1"}], "length": "4:55"}]}
+    monkeypatch.setattr(ytm, "YTMusic", Fake)
+    monkeypatch.setattr(ytm, "LANGUAGE", "zh_TW")
+    monkeypatch.setattr(ytm, "_local", type("L", (), {})())
+    for lang, name in (("zh-Hans", "愛黛兒"), ("en", "Adele"), ("zh-Hant", "愛黛兒")):
+        monkeypatch.setattr(i18n, "of", lambda uid=None, lang=lang: lang)
+        assert ytm.track("names_en_zh")["artists"][0]["name"] == name
+        assert ytm.cached("track", "names_en_zh")["artists"][0]["name"] == name
+    assert asked == ["zh_TW", "en"]      # each kept apart, neither asked twice
+
+
+def test_a_click_goes_ahead_of_work_nobody_is_looking_at(monkeypatch):
+    import threading
+
+    from zhiyin import ytm
+    clock = [100.0]
+    monkeypatch.setattr(ytm.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ytm.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(ytm, "_bucket", [0.0, 100.0])
+
+    def spend(n, behind):
+        def run():
+            ytm.behind.set(behind)
+            t0 = clock[0]
+            for _ in range(n):
+                ytm._pace()
+            took.append(clock[0] - t0)
+        took = []
+        t = threading.Thread(target=run)
+        t.start()
+        t.join()
+        return took[0]
+    clock[0] += 60
+    assert abs(spend(40, True) - 39 / ytm.RATE) < 0.3        # stations being made keep to the pace
+    assert spend(7, False) < 0.3                             # and somebody's click still finds the burst waiting
+    assert spend(40, False) > 8                              # over any while the pace is the same for everybody
+
+
+def test_a_song_read_for_one_language_is_still_there_in_another(monkeypatch, tmp_path):
+    """Switching the language must not empty today's list: the copy at hand stands in until one in theirs is read."""
+    monkeypatch.setattr(store, "CACHE", tmp_path)
+    monkeypatch.setattr(ytm, "LANGUAGE", "zh_TW")
+    said = "zh-Hans"
+    monkeypatch.setattr(ytm.i18n, "of", lambda *a: said)
+    ytm._cached("track", ytm._in("song0000001"), 90 * ytm.DAY, lambda: {"title": "Hello", "artists": [{"name": "愛黛兒", "id": "UC1"}]})
+    said = "en"
+    assert ytm.cached("track", "song0000001")["artists"][0]["name"] == "愛黛兒"
+    ytm._cached("track", ytm._in("song0000001"), 90 * ytm.DAY, lambda: {"title": "Hello", "artists": [{"name": "Adele", "id": "UC1"}]})
+    assert ytm.cached("track", "song0000001")["artists"][0]["name"] == "Adele"
+    said = "zh-Hant"
+    assert ytm.cached("track", "song0000001")["artists"][0]["name"] == "愛黛兒"
+    ytm._cached("track", ytm._in("song0000002") + "|en", 90 * ytm.DAY, lambda: {"title": "Skyfall", "artists": [{"name": "Adele", "id": "UC1"}]})
+    assert ytm.cached("track", "song0000002")["title"] == "Skyfall" and ytm.cached("track", "song0000003") is None

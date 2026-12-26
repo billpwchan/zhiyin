@@ -52,13 +52,13 @@ let S = null;          // server state
 let ST = [];           // stations, in display order
 let Q = null;          // the queue being played: { key, st, tracks, reserve, i, played }
 let view = 'listen';
-let pendingAsk = null;
 let WARM = null;       // radios from the newest likes, while a new listener's stations are being made
 const queues = new Map();
 const ready = () => !S.me || S.me.status === 'ready';
 // Not signed in: the page plays a made-up listener's stations, read-only. Anything that needs an account opens the
-// join sheet instead.
+// front page, where everybody begins.
 const SAMPLE = () => !!S?.me?.sample;
+const toFront = (page = '') => { location.href = `/${page && `#/${page}`}`; };
 const NEEDS_ACCOUNT = new Set(['like', 'nope', 'refresh', 'setup', 'synclikes', 'device', 'mine', 'delete',
   'settings', 'save', 'stmenu', 'logout', 'relabel']);
 const fb = new Map();
@@ -74,7 +74,7 @@ async function api(path, body) {
   const headers = S?.me?.uid ? { 'X-Zhiyin-Uid': S.me.uid } : {};
   const r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && SAMPLE()) { openJoin(); throw new Error(t('需要先加入')); }
+  if (r.status === 401 && SAMPLE()) { toFront(); throw new Error(t('需要先加入')); }
   if (r.status === 401) { location.href = '/login'; throw new Error(data.detail || t('需要重新登录')); }
   if (r.status === 409 && data.detail === 'account-changed') { location.reload(); throw new Error(t('这个浏览器已经换了账号')); }
   if (r.status === 409 && data.detail === 'busy') throw Object.assign(new Error(t('上一次还没做完，稍等一下')), { code: 'busy' });
@@ -123,12 +123,6 @@ const fmt = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
-function when(ts) {
-  const d = new Date(ts * 1000), now = new Date();
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
-  return days === 0 ? t('今天 {hm}', { hm }) : days === 1 ? t('昨天 {hm}', { hm }) : d.toLocaleDateString(LANG, { month: 'short', day: 'numeric' });
-}
 function reasonOf(p) {
   if (p.kind) return mineLine(p);
   if (p.mine) return t('这首是你喜欢过的');
@@ -179,7 +173,6 @@ function buildStations() {
   const ed = S.edition;
   const out = [];
   if (WARM?.tracks?.length) out.push({ key: 'warm', group: 'warm', name: WARM.name, sub: WARM.sub, when: WARM.seeds?.length ? t('从〈{s}〉等你最近的喜欢出发', { s: WARM.seeds[0] }) : '', tracks: WARM.tracks, reserve: [] });
-  if (pendingAsk) out.push({ key: 'ask:pending', group: 'ask', name: pendingAsk, sub: t('正在找…'), tracks: [], pending: true });
   (S.asks || []).slice(0, 4).forEach((a) => out.push({
     key: `ask:${a.created}`, group: 'ask', name: a.intent || a.q, sub: artistLine(a.picks), when: t('你说：{q}', { q: a.q }), tracks: a.picks, reserve: [],
   }));
@@ -409,64 +402,7 @@ function mineLine(p) {
   return out.join(t('，'));
 }
 
-function stHTML(s) {
-  const imgs = s.tracks.slice(0, s.tracks.length >= 4 ? 4 : 1).map((p) => imgTag(p, 120)).join('');
-  return `<button class="st ${s.pending ? 'pending' : ''}" data-st="${esc(s.key)}" ${Q?.key === s.key ? 'aria-current="true"' : ''} title="${esc(s.when || '')}">
-    <span class="mosaic ${s.pending ? 'wait' : ''} ${s.tracks.length < 4 ? 'one' : ''}">${s.pending ? '' : imgs}</span>
-    <span class="txt"><span class="nm">${esc(s.name)}${s.fresh ? `<i class="new" title="${t('今天换了新歌')}"></i>` : ''}</span><span class="sb">${esc(s.sub)}</span></span><span class="eqs"><i></i><i></i><i></i></span></button>`;
-}
-
-// a station they asked for can go again: × beside it on a wide screen, the station menu everywhere
-function askHTML(s) {
-  return `<div class="st-w">${stHTML(s)}<button class="st-x" data-k="unask" data-c="${esc(s.key.slice(4))}" title="${t('删掉这个点歌')}" aria-label="${t('删掉这个点歌')}">${I.close}</button></div>`;
-}
-let unaskArmed = 0;
-async function unask(created) {
-  // clearing them all takes a second click within a few seconds
-  if (created === null && Date.now() - unaskArmed > 4000) { unaskArmed = Date.now(); toast(t('再点一次，清空你点的')); return; }
-  try {
-    const r = await api('/api/ask/delete', { created });
-    S.asks = r.asks;
-    buildStations();
-    renderStations();
-  } catch (e) { toast(e.message); }
-}
-
-const STEPS = () => [t('读取你的喜欢'), t('了解你的口味'), t('挑第一期电台')];
-let thinSwap = false;   // a listener whose app likes are too few is pasting a longer list
-function prepHTML() {
-  const me = S.me;
-  if (!me) return '';
-  if (me.google?.error === 'revoked') return `<div class="prep"><b>${t('YouTube Music 的连接失效了')}</b><p>${t('喜欢暂时同步不过去。重新连接一下就好。')}</p><a class="tb" href="/auth/google/start">${t('重新连接')}</a></div>`;
-  if (me.status === 'importing' || me.status === 'building') {
-    const j = S.jobs?.setup, step = Math.max(1, j?.step || (me.status === 'building' ? 2 : 1));
-    return `<div class="prep"><b>${t('正在准备你的电台 · {n}/3', { n: step })}</b><p>${esc(STEPS()[step - 1])}${t('。')}${step === 1 ? t('要几分钟，可以先听着，好了会告诉你。') : t('大约一刻钟，可以先听着，好了会告诉你。')}</p></div>`;
-  }
-  if (me.status === 'thin' && thinSwap) return `<form class="prep prep-swap" id="neForm" autocomplete="off"><b>${me.netease ? t('换一份歌单') : t('改用 QQ 音乐或网易云的喜欢')}</b><p>${me.netease ? t('贴一份更长的公开歌单，自己建的也行。电台会改从这份歌单出发。') : t('贴你的 QQ 音乐主页链接，或网易云「我喜欢的音乐」的链接。电台会改从那里的喜欢出发。')}</p>
-    <input name="link" type="text" inputmode="url" enterkeyhint="go" spellcheck="false" placeholder="${t('粘贴网易云或 QQ 音乐的链接')}" aria-label="${t('网易云或 QQ 音乐的链接')}">
-    <p class="mk-err" role="alert"></p>
-    <div class="prep-acts"><button class="tb" type="submit">${me.netease ? t('从这份歌单开始') : t('从这里开始')}</button><button class="tb" type="button" data-k="thinswap">${t('取消')}</button></div></form>`;
-  if (me.status === 'thin') return `<div class="prep"><b>${t('还不够认识你')}</b><p>${me.netease ? t('你的{app}喜欢里有 {n} 首在 YouTube Music 上找得到，至少要 20 首才分得出口味。先听「先听着」；在{app}多点几首喜欢，够了会自动开始。', { n: me.last_sync?.songs ?? 0, app: appShort(me.netease.app) }) : t('你在 YouTube Music 有 {n} 首喜欢，至少要 20 首才分得出口味。先听「先听着」；多点几首喜欢，够了会自动开始。', { n: me.last_sync?.songs ?? 0 })}</p><div class="prep-acts"><button class="tb" data-k="setup">${t('现在就看一次')}</button><button class="tb" data-k="thinswap">${me.netease ? t('换一份歌单') : t('改用 QQ 音乐或网易云')}</button></div></div>`;
-  if (me.status === 'error' && me.setup_issue === 'nochannel') return `<div class="prep"><b>${t('这个 Google 账号还没有 YouTube 频道')}</b><p>${t('没有频道，YouTube 不让别的应用读你点过的喜欢。建一个频道只要一分钟，不用发视频；建好回来点「再试一次」。')}</p><div class="prep-acts"><a class="tb" href="https://www.youtube.com/create_channel" target="_blank" rel="noopener">${t('去建频道')}</a><button class="tb" data-k="setup">${t('再试一次')}</button></div></div>`;
-  if (me.status === 'error') return `<div class="prep"><b>${t('准备电台时出了问题')}</b><p>${esc((S.jobs?.setup?.error || '').slice(0, 80))}</p><button class="tb" data-k="setup">${t('再试一次')}</button></div>`;
-  return '';
-}
-
-function renderStations() {
-  const asks = ST.filter((s) => s.group === 'ask'), lanes = ST.filter((s) => s.group === 'lane'), warm = ST.filter((s) => s.group === 'warm');
-  const busy = S.jobs?.refresh?.running;
-  const label = SAMPLE() ? t('示例听众的电台') : busy ? t('正在挑新的一期…') : S.edition ? t('电台 · {when} 更新', { when: when(S.edition.created) }) : '';
-  renderMe();
-  if (!ready() || !lanes.length) {
-    $('#stations').innerHTML = `${prepHTML()}${warm.length ? `<div class="st-h"><span>${t('先听着')}</span></div>` : ''}${warm.map(stHTML).join('')}${lanes.map(stHTML).join('')}`;
-    return;
-  }
-  $('#stations').innerHTML = `${prepHTML()}
-    ${asks.length ? `<div class="st-h"><span>${t('你点的')}</span><button data-k="unaskall" title="${t('清空你点的')}" aria-label="${t('清空你点的')}">${I.close}</button></div>${asks.map(askHTML).join('')}` : ''}
-    <div class="st-h"><span>${label}</span>${SAMPLE() ? '' : `<button class="${busy ? 'busy' : ''}" data-k="refresh" title="${t('现在换一期')}" ${busy ? 'disabled' : ''}>${I.refresh}</button>`}</div>
-    ${lanes.map(stHTML).join('')}
-    ${warm.length ? `<div class="st-h"><span>${t('先听着')}</span></div>${warm.map(stHTML).join('')}` : ''}`;
-}
+const renderStations = () => renderMe();
 
 // Songs heard in this edition from any station. The first station shares its songs with the others, so one heard
 // there doesn't come round again in its own station (and the other way round).
@@ -518,7 +454,7 @@ function selectStation(key, play = true) {
     store.set(acct('seen'), { [S.edition.id]: { ...(store.get(acct('seen')) || {})[S.edition.id], [key]: 1 } });
     renderStations();
   }
-  if (view !== 'listen') { location.hash = ''; return loadTrack(play); }
+  if (view !== 'listen') return loadTrack(play);
   renderStations();
   renderQueue();
   if (!same || play) loadTrack(play);
@@ -702,10 +638,6 @@ function arrange(q, from = q.i + 1) {
   weave(q, { news: ranked.sort((a, b) => a[0] - b[0]).map((x) => x[1]), from });
 }
 const MODE_NAME = () => ({ order: t('顺序播放'), one: t('单曲循环'), shuffle: t('随机播放') });
-function modeAttrs() {
-  const label = t('播放模式：{m}', { m: MODE_NAME()[MODE] });
-  return `class="ib mode ${MODE === 'order' ? '' : 'on'}" data-k="mode" title="${esc(label)}" aria-label="${esc(label)}"`;
-}
 function paintMode() {
   const label = t('播放模式：{m}', { m: MODE_NAME()[MODE] });
   for (const b of $$('[data-k="mode"]')) {
@@ -1789,7 +1721,7 @@ addEventListener('resize', () => (PHONE.matches ? layoutStage() : placeHost()));
 function track(p) { return { vid: p.vid, lane: p.from || Q?.key, title: p.title, artist: p.artists?.[0]?.name, artist_id: p.artists?.[0]?.id }; }
 
 async function like(p) {
-  if (SAMPLE()) return openJoin('like');
+  if (SAMPLE()) return toFront();
   if (p.kind) return toast(t('这首已经在你的喜欢里'));
   const on = fb.get(p.vid) === 'like';
   on ? fb.delete(p.vid) : fb.set(p.vid, 'like');
@@ -1802,7 +1734,7 @@ async function like(p) {
       toast(t('喜欢也会同步到 YouTube Music'));
     } else if (!on && r.sync === 'read-only' && !store.get(acct('syncHint'))) {
       store.set(acct('syncHint'), true);
-      toast(t('喜欢只记在知音。想同步到 YouTube Music，可以在设置里打开'), [[t('去设置'), openSettings]], 7000);
+      toast(t('喜欢只记在知音。想同步到 YouTube Music，可以在设置里打开'), [[t('去设置'), () => { location.href = '/#/settings'; }]], 7000);
     }
   } catch {
     on ? fb.set(p.vid, 'like') : fb.delete(p.vid);
@@ -1820,7 +1752,7 @@ function paintLikes() {
 }
 
 function nope(p) {
-  if (SAMPLE()) return openJoin('nope');
+  if (SAMPLE()) return toFront();
   if (p.kind) return hushMine(p);
   if (p.mine || Q.key === 'ear') return notMe(p);
   const idx = Q.tracks.indexOf(p);
@@ -1950,107 +1882,7 @@ function blockArtist(p) {
 }
 
 /* ---------- listen view ---------- */
-function welcomeHTML() {
-  const me = S.me, owner = S.owner_name || t('一位朋友');
-  if (!me.google.configured) return `<div class="empty"><h2>${me.name ? t('你好，{name}', { name: esc(me.name) }) : t('你好')}</h2><p>${t('{owner}还在设置连接 YouTube Music 的那一步。好了之后，回到这个页面就能开始。', { owner: esc(owner) })}</p></div>`;
-  return `<div class="welcome">
-    <h1>${me.name ? t('你好，{name}', { name: esc(me.name) }) : t('你好')}</h1>
-    <p class="lede">${t('知音从你在 YouTube Music 的喜欢出发，每周为你挑几组没听过、但大概会喜欢的歌。')}</p>
-    <a class="btn" href="/auth/google/start">${t('连接 YouTube Music')}</a>
-    ${me.google.verified ? '' : `<p class="fine">${UNVERIFIED()}</p>`}
-    <p class="fine">${CONSENT()} <a href="/privacy">${t('知音怎么用你的数据')}</a></p>
-    <form class="w-163" id="neForm" autocomplete="off"><h2>${t('不用 YouTube Music？')}</h2>
-      <p>${t('也可以从网易云或 QQ 音乐的喜欢开始，贴上歌单链接。歌在 YouTube 上播放。')}</p>
-      ${howHTML()}
-      <div class="mk-row"><input name="link" type="text" inputmode="url" enterkeyhint="go" spellcheck="false" placeholder="${t('粘贴网易云或 QQ 音乐的链接')}" aria-label="${t('网易云或 QQ 音乐的链接')}"><button class="btn" type="submit">${t('从这份歌单开始')}</button></div>
-      <p class="mk-err" role="alert"></p>
-      <p class="fine">${t('知音会定期重读这份歌单（网易云的还有公开的听歌排行），歌名、歌手和喜欢时间会发给 Anthropic（Claude）来挑歌。')}</p></form>
-  </div>`;
-}
 
-function renderListen() {
-  if (!Q && S.me?.status === 'new' && !S.me.netease) { $('#view').innerHTML = welcomeHTML(); placeHost(); return; }
-  if (!Q && !ready()) {
-    const st = S.me.status === 'error' && S.me.setup_issue === 'nochannel' ? 'nochannel' : S.me.status;
-    const [h, p] = { thin: [t('先听点什么'), t('「先听着」从你最近的喜欢出发。')],
-      nochannel: [t('还读不到你的喜欢'), t('建好 YouTube 频道，再点「再试一次」，就从你点过的喜欢开始。')],
-      error: [t('第一期电台没做成'), t('点「再试一次」重新准备，读到的喜欢都还在。')] }[st] || [t('马上就能听'), t('正在从你最近的喜欢里找第一首歌。')];
-    $('#view').innerHTML = `<div class="empty"><h2>${h}</h2><p>${p}</p></div>`;
-    placeHost();
-    return;
-  }
-  if (!Q) {
-    const busy = S.jobs?.refresh?.running;
-    $('#view').innerHTML = `<div class="empty"><h2>${busy ? t('第一期电台正在准备') : t('还没有电台')}</h2><p>${busy
-      ? t('大约三分钟。好了会自动出现，不用刷新。')
-      : S.portrait ? t('点电台旁边的刷新按钮挑第一期。') : t('先在终端运行 <code>uv run zhiyin profile</code> 读一遍你的喜欢。')}</p></div>`;
-    placeHost();
-    return;
-  }
-  $('#view').innerHTML = `
-  <div class="listen">
-    ${SAMPLE() ? `<button class="s-bar" data-k="join"><span>${t('示例听众的电台')}</span><b>${t('用你自己的喜欢开始')}</b>${I.go}</button>` : ''}
-    <header class="l-head">
-      <div class="ttl"><h2 id="qName"></h2><p id="qWhen"></p></div>
-      <div class="views">
-        <button class="ib sm" data-k="lyrics" title="${t('歌词（G）')}">${I.lyrics}</button>
-        <button class="ib sm" data-k="pip" title="${t('小窗（M）')}">${I.pip}</button>
-        <button class="ib sm ${prefs.stage ? 'on' : ''}" data-k="stage" title="${t('只看歌词（S）')}">${I.stage}</button>
-        <button class="ib sm" data-k="imm" title="${prefs.imm ? t('退出沉浸（F / Esc）') : t('沉浸（F）')}">${prefs.imm ? I.shrink : I.full}</button>
-        <button class="ib sm" data-k="stmenu" title="${t('更多')}" aria-haspopup="menu">${I.more}</button>
-      </div>
-    </header>
-    <section class="room"><div class="room-in">
-      <div class="now">
-        <div class="frame" id="frame" data-k="toggle" role="button" aria-label="${t('播放 / 暂停（空格）')}"><img class="art" id="nArt" alt=""></div>
-        <div class="meta">
-          <h1 class="t-title" id="nTitle"></h1>
-          <div class="t-artist" id="nArtist"></div>
-          <div class="t-fine"><span id="nAlbum"></span><span id="nCred"></span></div>
-          <p class="t-why" id="nWhy"></p>
-          <p class="t-bc" id="nBc"></p>
-          <div class="prog"><span class="num" id="tCur">0:00</span><div class="bar" id="bar"><i></i></div><span class="num" id="tDur"></span></div>
-          <div class="ctl">
-            <button ${modeAttrs()}>${I[MODE]}</button>
-            <button class="ib" data-k="prev" title="${t('上一首（P）')}">${I.prev}</button>
-            <button class="ib play" data-k="toggle" title="${t('播放 / 暂停（空格）')}">${I.play}${I.pause}</button>
-            <button class="ib" data-k="next" title="${t('下一首（N）')}">${I.next}</button>
-            <span class="gap"></span>
-            <button class="ib like" data-k="like" title="${t('喜欢（L）')}">${I.heart}</button>
-            <button class="ib" data-k="nope" title="${t('不要这首（X）')}">${I.x}</button>
-            <span class="push"></span>
-            <button class="tb" data-k="radio" title="${t('用这首歌的电台接着往下放')}">${I.branch}<span class="lbl">${t('沿着这首继续')}</span></button>
-            <a class="ib" id="nOpen" target="_blank" rel="noopener" title="${t('在 YouTube Music 打开')}">${I.ext}</a>
-          </div>
-        </div>
-      </div>
-      <div class="side">
-        <div class="side-tabs" role="tablist">
-          <button role="tab" data-k="tab-lyr">${t('歌词')}</button><button role="tab" data-k="tab-q">${t('接下来')}</button>
-        </div>
-        <div class="lyr" id="lyrStage" role="tabpanel"></div>
-        <section class="queue" role="tabpanel" aria-label="${t('接下来')}">
-          <div class="s-head">
-            <h3>${t('接下来')}</h3>
-            <span class="s-key" id="qKey" hidden><i class="nw"></i>${t('新歌')}</span>
-            <button class="tb tune" data-k="tune" aria-haspopup="menu">${I.tune}${t('调整')}</button>
-            <span class="s-note" id="sNote"></span>
-          </div>
-          <ol class="s-list" id="qList"></ol>
-        </section>
-      </div>
-    </div></section>
-  </div>`;
-  renderQueue();
-  paintNow();
-  Lyr.render();
-  stageRO.disconnect();
-  stageRO.observe($('.room'));
-  stageRO.observe($('.meta'));   // the cover moves when the words under it change height, though the room keeps its size
-  layoutStage();
-  if (Pip.w) $$('[data-k="pip"]').forEach((b) => b.classList.add('on'));
-  watchFrame();
-}
 
 function renderQueue() {
   const list = $('#qList');
@@ -2120,171 +1952,23 @@ function restCard() {
 }
 
 /* ---------- account ---------- */
-const STATUS = () => ({ new: t('还没连接'), importing: t('读取喜欢中'), building: t('准备电台中'), ready: t('在听'), thin: t('喜欢太少'), error: t('出错了') });
-const ago = (ts) => (ts ? when(ts) : '');
-let friends = null;
-let shownLink = null;
-const CLAUDE_SRC = {
-  worker: (c) => t('用你的 Claude 订阅，在你的 Mac 上跑。') + (c.online ? '' : t('Mac 现在不在线：新一期会等它醒来再做，点歌也要等它在线。')),
-  subscription: () => t('用你的 Claude 订阅，在服务器上跑。'),
-  key: () => t('用你的 Claude API key，按用量计费。'),
-};
-// what their own Claude use came to (llm.used): they pay for it
-function usedLine(u) {
-  if (!u) return '';
-  const n = (x) => new Intl.NumberFormat(LANG, { notation: 'compact', maximumFractionDigits: 1 }).format(x);
-  return ' ' + t('今天 {calls} 次调用，读 {in}、写 {out} token，${usd}；近 7 天 ${week}。', {
-    calls: u.today.calls, in: n(u.today.in), out: n(u.today.out), usd: u.today.usd.toFixed(2), week: u.week.usd.toFixed(2) });
-}
-
-function accountHTML() {
-  const me = S.me;
-  if (!me) return '';
-  const g = me.google, sy = me.sync, ls = me.last_sync;
-  const rows = [];
-  if (me.netease) {
-    const ne = me.netease;
-    rows.push(`<li><span>${t('{app}「我喜欢」', { app: appName(ne.app) })}<small>${me.status === 'new' && !ne.n ? t('正在读你的歌单…') : t('{n} 首喜欢', { n: ne.n ?? ls?.videos ?? 0 })}${ne.unmatched ? ` · ${t('{n} 首在 YouTube Music 上找不到', { n: ne.unmatched })}` : ''}</small><small>${t('在{app}新点的喜欢会自动加进来。', { app: appShort(ne.app) })}</small></span><span></span></li>`);
-  } else if (!g.configured) {
-    rows.push(`<li><span>YouTube Music<small>${t('连接 YouTube Music 需要先在服务器上配置 Google 登录。')}</small></span><span></span></li>`);
-  } else if (g.error === 'revoked') {
-    rows.push(`<li><span>YouTube Music<small>${t('连接失效了，重新连接一下。')}</small></span><a class="tb" href="/auth/google/start">${t('重新连接')}</a></li>`);
-  } else if (!g.connected) {
-    rows.push(`<li><span>YouTube Music<small>${t('连接后，知音从你在 YouTube Music 的喜欢出发挑歌。')}</small></span><a class="tb" href="/auth/google/start">${t('连接')}</a></li>`);
-  } else {
-    rows.push(`<li><span>YouTube Music<small>${esc(g.email || t('已连接'))}${ls?.songs ? ` · ${t('{n} 首喜欢', { n: ls.songs })}` : ''}</small></span><span></span></li>`);
-    const state = !me.writes_back ? t('也能把电台存成 YouTube Music 歌单。打开时 Google 会再确认一次') : sy.pending ? (sy.error === 'quota' ? t('{n} 首等待同步：今天的额度用完了，{at}后继续', { n: sy.pending, at: quotaReset() }) : sy.error === 'reconnect' ? t('{n} 首等待同步：需要重新连接', { n: sy.pending }) : t('{n} 首等待同步', { n: sy.pending })) : sy.done ? t('已同步 {n} 首', { n: sy.done }) : t('在这里点 ♥，YouTube Music 里也会是喜欢');
-    rows.push(`<li><span>${t('同步喜欢到 YouTube Music')}<small>${esc(state)}</small></span><button class="sw" role="switch" data-k="synclikes" aria-checked="${me.sync_likes}" aria-label="${t('同步喜欢')}"></button></li>`);
-  }
-  if (me.owner && me.claude) {
-    const c = me.claude;
-    rows.push(`<li><span>Claude<small>${CLAUDE_SRC[c.source] ? CLAUDE_SRC[c.source](c) + usedLine(c.used) : t('还没配置。没有它，知音选不了歌：见 docs/self-hosting.md。')}</small></span><span>${c.source === 'worker' ? (c.online ? t('在线') : t('离线')) : ''}</span></li>`);
-  }
-  if (me.auth) {
-    if (!g.email) rows.push(`<li><span>${t('在另一台设备上登录')}<small>${t('生成一个 14 天内有效的登录链接，发给自己。')}</small>${shownLink?.kind === 'device' ? linkHTML(shownLink.url) : ''}</span><button class="tb" data-k="device">${t('生成链接')}</button></li>`);
-    rows.push(`<li><button class="row-act" data-k="logout">${t('退出登录')}</button></li>`);
-    if (!me.owner) rows.push(`<li><span>${t('断开并删除我的数据')}<small>${me.google?.email ? t('撤销 Google 授权，删掉你的喜欢、电台和反馈。') : t('删掉你的账号、喜欢、电台和反馈。')}</small></span><button class="tb danger" data-k="delete">${t('删除')}</button></li>`);
-  }
-  return `<section class="sh-sec"><h3>${t('账号')}</h3><ul class="plain acct">${rows.join('')}</ul>${g.configured && !g.connected && !me.netease ? `<p class="fine">${CONSENT()} <a href="/privacy">${t('知音怎么用你的数据')}</a></p>` : ''}</section>${me.owner && me.auth ? friendsHTML() : ''}`;
-}
-
-function linkHTML(url) {
-  return `<span class="link"><input readonly value="${esc(url)}" aria-label="${t('链接')}"><button class="tb" data-k="copy">${t('复制')}</button></span>`;
-}
-
-const FRIEND_KEY_NOTE = () => t('Claude 订阅按 Anthropic 的规定只给订阅者本人用，所以朋友的推荐要走 API key，按用量计费。在你的终端运行 <code>deploy/claude-token.sh --api-key</code>。');
-
-function friendsHTML() {
-  if (!friends) { api('/api/users').then((r) => { friends = r.users; renderSheet(); }).catch(() => {}); return ''; }
-  const others = S.me.claude?.others;
-  const list = friends.map((u) => `<li><span>${esc(u.name)}<small>${STATUS()[u.status] || u.status}${u.songs ? ` · ${t('{n} 首喜欢', { n: u.songs })}` : ''}${u.usd7 ? ` · ${t('近 7 天 ${usd}', { usd: u.usd7.toFixed(2) })}` : ''}</small></span><span>${u.last_seen ? ago(u.last_seen) : t('还没来过')}</span></li>`).join('');
-  const add = others
-    ? `<li><form class="invite" id="invite"><input name="name" placeholder="${t('朋友的名字')}" maxlength="20" autocomplete="off"><button class="tb">${t('生成邀请链接')}</button></form>${shownLink?.kind === 'invite' ? linkHTML(shownLink.url) : ''}</li>`
-    : `<li><span>${t('邀请朋友前，先配置 Claude API key')}<small>${FRIEND_KEY_NOTE()}</small></span><span></span></li>`;
-  return `<section class="sh-sec"><h3>${t('朋友')}</h3><p>${others ? t('每位朋友用自己的 YouTube Music 喜欢算推荐，彼此看不到；他们的推荐用你的 API key 计费。') : t('每位朋友用自己的 YouTube Music 喜欢算推荐，彼此看不到。')}</p>
-    <ul class="plain">${list}${add}</ul></section>`;
-}
-
-// A switch that needs Claude's text put into the new language keeps the page as it is until that's done (the server
-// says so with lang_to), then the whole page turns over at once.
-function langHTML() {
-  const to = S.me?.lang_to;
-  return `<section class="sh-sec"><h3>${t('语言')}</h3><ul class="plain acct"><li>${to ? `<span><small>${t('正在准备{lang}版，好了会自动换过去', { lang: LANGS[to] })}</small></span>` : ''}
-    <div class="seg" role="radiogroup" aria-label="${t('语言')}">${Object.entries(LANGS).map(([k, v]) => `<button role="radio" data-lang="${k}" lang="${k}" aria-checked="${k === (to || LANG)}">${v}</button>`).join('')}</div></li></ul></section>`;
-}
-
-async function setLang(lang) {
-  if (lang === (S.me?.lang_to || LANG)) return;
-  if (SAMPLE()) { location.href = `/lang?to=${lang}&back=${encodeURIComponent(location.pathname + location.hash)}`; return; }
-  try {
-    const r = await api('/api/account/lang', { lang });
-    if (r.me.lang !== LANG) { location.reload(); return; }
-    S.me = r.me;
-    S.jobs = r.jobs;
-    renderSheet();
-    poll();
-  } catch (err) { toast(t('没保存上，稍后再试')); }
-}
-
-/* ---------- settings: a drawer over the page, the music keeps playing ---------- */
-function renderSheet() {
-  const d = $('#sheet');
-  if (!d.open) return;
-  const keep = d.scrollTop;
-  d.innerHTML = `<header class="sh-head"><h2>${t('设置')}</h2><button class="ib sm" data-k="closesheet" aria-label="${t('关闭')}">${I.close}</button></header>
-    <div class="sh-body">${langHTML()}${accountHTML()}</div>`;
-  d.scrollTop = keep;
-}
-function openSettings() {
-  closeMenu();
-  const d = $('#sheet');
-  if (!d.open) d.showModal();
-  renderSheet();
-  spare(d);
-}
-$('#sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-
-/* ---------- joining, from the sample listener ---------- */
-// Until Google finishes reviewing the app, its sign-in warns first and asks to tick YouTube: said before, not after.
-const CONSENT = () => t('继续即表示同意：知音会把从 Google 读取的歌名、歌手、喜欢时间等音乐偏好发给 Anthropic（Claude），用来为你挑歌。');
-const UNVERIFIED = () => t('Google 会先提示「尚未验证此应用」，因为知音还在 Google 的审核中：点「高级」，再点「转至…（不安全）」；下一页记得勾上 YouTube。');
-const G_LOGO = '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.2C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.5 28.5c-.5-1.4-.8-2.9-.8-4.5s.3-3.1.8-4.5l-7.9-6.2C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.8-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>';
-// Where a listener keeps their likes: a reader of simplified Chinese most likely in NetEase or QQ Music, where a
-// shared link is the whole way in; elsewhere most likely YouTube Music, through Google.
-const appsFor = () => (LANG === 'zh-Hans' ? ['163', 'qq', 'yt'] : ['yt', '163', 'qq']);
 const NOTE = '<path d="M14.5 7.2v7.1a2.6 2.6 0 1 1-1.6-2.4V5.3l5.6-1.5v2z"/>';
 const APP_MARK = {
   '163': `<svg class="am ne" viewBox="0 0 24 24" aria-hidden="true">${NOTE}</svg>`,
   qq: `<svg class="am qq" viewBox="0 0 24 24" aria-hidden="true">${NOTE}</svg>`,
   yt: '<svg class="am yt" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.6 8.2v7.6l6.3-3.8z"/></svg>',
 };
-function openJoin(why, step = '') {
-  closeMenu();
-  const me = S.me, d = $('#join');
-  const full = me.join === 'full', invite = me.join === 'invite' || !me.google?.configured;
-  const asked = { like: t('点一下喜欢，它就更懂你一点'), nope: t('说「不要」，它就更懂你一点'), ask: t('用自己的话点歌，要先有你自己的知音') }[why];
-  const foot = `<div class="j-alt">${invite ? '<span></span>' : `<a href="/auth/google/start?mode=login">${t('已经加入过？登录')}</a>`}<a href="/about">${t('知音是什么')}</a><a href="/privacy">${t('知音怎么用你的数据')}</a></div>
-    <div class="j-lang">${Object.entries(LANGS).map(([k, v]) => `<button data-lang="${k}" ${k === LANG ? 'aria-current="true"' : ''}>${v}</button>`).join('')}</div>`;
-  let body;
-  if (step === 'yt') {
-    const title = full ? t('名额暂时满了') : invite ? t('现在要有邀请才能加入') : t('连上你的 YouTube Music');
-    const lede = full ? t('先用 Google 登记，空出位置后再来就能直接进。')
-      : invite ? t('已经加入的话，用 Google 登录就能回到你的电台。')
-      : t('几分钟后就有你自己的电台。');
-    body = `<button class="ib sm j-back" data-k="jback" aria-label="${t('返回')}">${I.go}</button>
-    <h2>${title}</h2>
-    <p class="j-lede">${lede}</p>
-    ${!full && !invite && !me.google?.verified ? `<p class="j-note">${UNVERIFIED()}</p>` : ''}
-    ${!full && !invite ? `<p class="fine">${CONSENT()}</p>` : ''}
-    ${invite ? `<a class="btn j-go" href="/auth/google/start?mode=login">${G_LOGO}${t('用 Google 登录')}</a>`
-      : `<a class="btn j-go" href="/auth/google/start?mode=join">${G_LOGO}${full ? t('用 Google 登记') : t('用 Google 继续')}</a>`}`;
-  } else {
-    const how = { '163': t('贴「我喜欢的音乐」的分享链接'), qq: t('贴个人主页的分享链接'),
-      yt: invite ? t('已经加入的话，用 Google 登录') : t('用 Google 账号连接') };
-    body = `<svg class="j-mark" viewBox="8 26 84 52" aria-hidden="true"><path d="M14 70 C21 70 26 36 37 36 C48 36 49 70 61 70 C75 70 86 62 86 49 C86 37 77 30 67 33"/><circle cx="69" cy="52" r="7"/></svg>
-    <h2>${asked || t('你平时用哪个 App 听歌？')}</h2>
-    <p class="j-lede">${asked ? t('从你平时听歌的 App 开始。') : t('知音从你点过的喜欢出发，每周挑几组你还没听过、但大概会喜欢的歌。')}</p>
-    <div class="j-apps">${appsFor().map((a) => `<button class="j-app" data-k="jpick" data-app="${a}">${APP_MARK[a]}<span><b>${a === 'yt' ? 'YouTube Music' : appName(a)}</b><small>${how[a]}</small></span>${I.go}</button>`).join('')}</div>`;
-  }
-  d.innerHTML = `<div class="j-in" tabindex="-1" autofocus>
-    <button class="ib sm j-x" data-k="closejoin" aria-label="${t('关闭')}">${I.close}</button>
-    ${body}
-    ${foot}
-  </div>`;
-  d.dataset.why = why || '';
-  if (!d.open) d.showModal();
-  spare(d);
-}
-$('#join').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget || e.target.closest('[data-k="closejoin"]')) e.currentTarget.close();
-});
-
 /* ---------- the account button and its menu ---------- */
 const initial = (s) => esc(([...(s || '').trim()][0] || t('你')).toUpperCase());
+const PLACES = () => [['', SAMPLE() ? t('开始') : t('今天'), SAMPLE() ? '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>' : '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>'],
+  ...(SAMPLE() ? [] : [['music', t('我的音乐'), '<path d="M5 4.5v15M9.5 4.5v15M14 5l4.5 14.2"/>']]), ['search', t('搜索'), '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>'],
+  [null, t('你的耳朵'), '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>']];
 function renderMe() {
+  const links = PLACES().map(([to, n, d]) => `<a class="nav" ${to === null ? 'aria-current="page"' : `href="/${to && `#/${to}`}"`}><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg><span>${n}</span></a>`).join('');
+  if ($('#nav').innerHTML !== links) $('#nav').innerHTML = $('#tabs').innerHTML = links;
   if (SAMPLE()) {
     $('#meBtn').classList.add('cta');
-    $('#meBtn').innerHTML = `<span class="who"><b>${t('用你自己的喜欢开始')}</b><span>${t('现在听的是一位示例听众')}</span></span>${I.go}`;
+    $('#meBtn').innerHTML = `<span class="who"><b>${t('从你喜欢过的歌开始')}</b></span>${I.go}`;
     $('.me-mini').classList.add('cta');
     $('.me-mini').textContent = t('开始');
     return;
@@ -2363,7 +2047,7 @@ function spare(el) {
   el.style.setProperty('--hole', `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${r}px ${t}px, ${r}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`);
 }
 function accountMenu(anchor) {
-  if (SAMPLE()) return openJoin();
+  if (SAMPLE()) return toFront();
   const me = S.me, g = me?.google || {};
   const name = me?.name || (g.email ? g.email.split('@')[0] : t('你'));
   // Switching is a fresh Google sign-in: accounts never list or reach each other.
@@ -2382,7 +2066,7 @@ function stationMenu(anchor) {
     <button class="m-item" role="menuitem" data-k="ytm">${I.ext}${t('在 YouTube Music 里接着放')}</button>
     ${S.me?.writes_back ? `<button class="m-item" role="menuitem" data-k="save">${I.plus}${t('把这个电台存成歌单')}</button>` : ''}
     <button class="m-item" role="menuitem" data-k="radio">${I.branch}${t('沿着这首继续')}</button>
-    ${Q.key.startsWith('ask:') && !Q.key.endsWith(':pending') ? `<button class="m-item" role="menuitem" data-k="unaskcur">${I.close}${t('删掉这个点歌')}</button>` : ''}`);
+    `);
 }
 
 // Their own words for a station ("less trap drums, more 90s"): its screen and editor follow them from then on.
@@ -2804,111 +2488,6 @@ function openKeys() {
 }
 $('#keysD').addEventListener('click', (e) => e.currentTarget.close());
 
-/* ---------- ask: say what you want to hear; it is found in the background ---------- */
-const IDEAS = () => ({
-  morning: [t('早上通勤，轻快一点'), t('周末早晨煮咖啡'), t('开工前热热身，不要太吵')],
-  day: [t('下午写代码，人声少一点'), t('下雨的周日下午'), t('做饭时听的日语 city pop')],
-  evening: [t('下班路上，想放松'), t('晚饭后出去散步'), t('和朋友喝一杯')],
-  night: [t('深夜一个人开车'), t('睡前，安静的钢琴和人声'), t('失眠的时候')],
-});
-// Asking for a station needs the stations; finding one of their own likes only needs the likes.
-const canAsk = () => SAMPLE() || (ready() && !!S.portrait);
-const canFind = () => !SAMPLE() && (S.library?.songs || 0) > 0;
-function composerHTML() {
-  if (!canAsk()) return `<p class="c-hint">${t('电台准备好之后，还能用一句话点一组新歌。现在可以先搜你喜欢过的歌。')}</p>`;
-  const h = new Date().getHours();
-  const ideas = IDEAS()[h >= 22 || h < 5 ? 'night' : h < 11 ? 'morning' : h < 17 ? 'day' : 'evening'];
-  const asks = (S.asks || []).slice(0, 4);
-  return `<div class="c-h">${t('试试')}</div><div class="chips">${ideas.map((x) => `<button class="chip" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-    ${asks.length ? `<div class="c-h">${t('你点过的')}</div>${asks.map((a) => `<button class="c-row" data-st="ask:${a.created}"><span class="mosaic ${a.picks.length < 4 ? 'one' : ''}">${a.picks.slice(0, 4).map((p) => imgTag(p, 120)).join('')}</span><span><b>${esc(a.intent || a.q)}</b><span>${t('你说：{q}', { q: esc(a.q) })}</span></span></button>`).join('')}` : ''}`;
-}
-// What they type is looked up in their own likes as they type: a title or a singer plays at once, and Enter still
-// asks for a station in those words.
-let FOUND = [], findSeq = 0, findT = 0;
-function paintComposer() {
-  const q = $('#askInput').value.trim();
-  if (!q) { $('#cBody').innerHTML = composerHTML(); return; }
-  // (what Enter does comes first: below eight likes it would be out of sight)
-  $('#cBody').innerHTML = (canAsk() ? `<p class="c-hint">${t('按 ↵，照这句话挑一组你没听过的歌')}</p>` : '')
-    + (FOUND.length ? `<div class="c-h">${t('你的喜欢')}</div>${FOUND.map((x, i) => `<button class="c-row" data-find="${i}"><span class="mosaic one">${imgTag(x, 120)}</span><span><b>${esc(x.title)}</b><span>${esc(names(x.artists))}</span></span></button>`).join('')}`
-      : canAsk() || !canFind() ? '' : `<p class="c-hint">${t('你的喜欢里没有找到')}</p>`);
-}
-async function findMine() {
-  const q = $('#askInput').value.trim(), seq = ++findSeq;
-  FOUND = [];
-  if (q && canFind()) {
-    try { const r = await api(`/api/find?q=${encodeURIComponent(q)}`); if (seq === findSeq) FOUND = r.songs; } catch { /* nothing found then */ }
-  }
-  if (seq === findSeq && $('#composer').open) paintComposer();
-}
-function findSoon(e) {
-  if (e.isComposing) return;   // pinyin still being typed
-  clearTimeout(findT);
-  findT = setTimeout(findMine, 120);
-}
-$('#askInput').addEventListener('input', findSoon);
-$('#askInput').addEventListener('compositionend', findSoon);
-$('#composer').addEventListener('keydown', (e) => {
-  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.isComposing) return;   // (arrows pick pinyin candidates)
-  const rows = $$('#cBody [data-find]'), at = rows.indexOf(document.activeElement);
-  if (!rows.length) return;
-  e.preventDefault();
-  const to = e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : at - 1;
-  (to < 0 ? $('#askInput') : rows[to]).focus();
-});
-// One of their own likes, found in the ask box, plays now; the station carries on after it.
-function playFound(x) {
-  const p = famTrack(MINE?.by.get(x.vid) || x, 'mix');
-  $('#composer').close();
-  if (!Q) {
-    const st = { key: 'ear', group: 'ear', name: t('你的喜欢'), sub: t('你自己的喜欢'), when: '', tracks: [p], reserve: [] };
-    Q = fromSong({ key: 'ear', st, tracks: [p], reserve: [], i: 0, played: new Set() });
-  } else {
-    leaving();
-    if (cur()) Q.played.add(cur().vid);
-    Q.tracks = Q.tracks.filter((y, i) => i <= Q.i || y.vid !== p.vid);
-    Q.tracks.splice(Q.i + 1, 0, p);
-    Q.i++;
-  }
-  startSrc = 'find';
-  if (view !== 'listen') { location.hash = ''; return loadTrack(true); }
-  renderQueue();
-  loadTrack(true);
-}
-function openAsk() {
-  closeMenu();
-  const d = $('#composer'), input = $('#askInput');
-  if (input.disabled) { toast(t('电台准备好之后，就能在这里点歌了')); return; }
-  paintComposer();
-  if (!d.open) d.showModal();
-  spare(d);
-  input.focus();
-  if (input.value.trim()) findMine();
-}
-$('#composer').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) return e.currentTarget.close();
-  const f = e.target.closest('[data-find]');
-  if (f) return playFound(FOUND[+f.dataset.find]);
-  const idea = e.target.closest('[data-idea]');
-  if (idea) { $('#askInput').value = idea.dataset.idea; submitAsk(); }
-});
-// The request flies from the composer into the station list, where it waits as a station being made.
-function flyAsk(text, a) {
-  const row = $('.st.pending .nm');
-  if (!row || !a || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const b = row.getBoundingClientRect();
-  if (!b.width) return;
-  const el = document.createElement('p');
-  el.className = 'fly';
-  el.textContent = text;
-  Object.assign(el.style, { left: `${a.left}px`, top: `${a.top + (a.height - 22) / 2}px` });
-  document.body.append(el);
-  row.style.opacity = '0';
-  const s = 14 / 18;
-  el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${b.left - a.left}px, ${b.top - a.top - (a.height - 22) / 2 - 2}px) scale(${s})`, opacity: 1 }],
-    { duration: 480, easing: 'cubic-bezier(.32, .72, 0, 1)' }).finished.then(() => { el.remove(); row.style.opacity = ''; });
-}
-
 /* ---------- ear view ---------- */
 // The record: every like is a dot, ring by year (centre = the first like, edge = now), wedge by taste.
 let EAR = null, earKey = '', earLoading = false, earRevealed = false, earFailed = false, earStale = false;
@@ -2997,8 +2576,8 @@ function useGuest(fresh) {
 function toMaker(app) {
   if (app) { MK.app = app; store.set('mkapp', app); }
   MAKE = !guest();
-  if (location.hash !== '#ear') location.hash = '#ear';
-  else { if (MAKE) EAR = null; renderEar(); }
+  if (MAKE) EAR = null;
+  renderEar();
 }
 
 // a visitor who can't reach YouTube (mainland China, a school network) can still get a record of their own
@@ -3019,10 +2598,6 @@ const mkApp = () => MK.app || store.get('mkapp') || '163';
 const stepsHTML = (a) => HOW[a]().map((x) => `<li>${x}</li>`).join('') + `<li>${t('回到这里粘贴。也可以贴任意一份公开歌单')}</li>`;
 const mkHint = (a) => (a === 'qq' ? t('粘贴 QQ 音乐的分享链接') : t('粘贴网易云的分享链接'));
 
-function howHTML() {
-  return `<dl class="mk-how">${['163', 'qq'].map((a) => `<dt>${appShort(a)}</dt><dd>${HOW[a]().join(' → ')}</dd>`).join('')}</dl>`;
-}
-
 function makerHTML() {
   const a = mkApp();
   return `<form class="maker" id="maker" autocomplete="off">
@@ -3036,7 +2611,7 @@ function makerHTML() {
       <div class="mk-row"><input id="mkLink" name="link" type="text" inputmode="url" enterkeyhint="go" spellcheck="false"
         placeholder="${mkHint(a)}" aria-label="${t('网易云或 QQ 音乐的链接')}" value="${esc(MK.link)}"><button class="btn" type="submit"${MK.busy ? ' disabled' : ''}>${esc(MK.busy || t('锐评一下'))}</button></div>
       <p class="mk-err" id="mkErr" role="alert">${esc(MK.err)}</p>
-      <p class="mk-alt">${t('用 YouTube Music 的话，')}<button type="button" class="lnk" data-k="jyt">${t('用 Google 登录')}</button>${t('：唱片会按你的口味分区，每周还有几组新歌。')}</p>
+      ${S.me?.ways?.youtube && !Player.down ? `<p class="mk-alt">${t('用 YouTube Music 的话，')}<button type="button" class="lnk" data-k="jyt">${t('用 Google 登录')}</button>${t('：唱片会按你的口味分区，每天还有一张歌单。')}</p>` : ''}
       <p class="mk-alt">${t('知音是开源的，代码在 {gh}。', { gh: '<a href="https://github.com/billpwchan/zhiyin" target="_blank" rel="noopener">GitHub</a>' })}</p>
     </div>
   </form>
@@ -3064,7 +2639,7 @@ function guestNextHTML() {
   return `${VS ? vsHTML() : ''}<section class="sec g-next"><h2>${VS ? t('把结果发给 TA') : GUEST.pop != null ? t('发给朋友，看谁更大众') : t('发给朋友，比比谁的歌更老')}<small>${t('朋友点开链接、贴上自己的歌单，两张就并排比一比。')}</small></h2>
     <div class="g-acts"><button class="btn" data-k="vslink">${I.share}<span>${VS ? t('发给 TA') : t('发给朋友比一比')}</span></button>
       <button class="tb" data-k="gnew">${I.swap}<span>${t('换一份歌单')}</span></button>
-      ${follow ? '' : `<button class="tb" data-k="jyt">${I.go}<span>${t('用 YouTube Music 每周听新歌')}</span></button>`}</div>
+      ${follow ? '' : `<button class="tb" data-k="jyt">${I.go}<span>${t('用 YouTube Music 里的喜欢')}</span></button>`}</div>
     <div class="vs-out" hidden><textarea readonly rows="3" aria-label="${t('发给朋友的话')}"></textarea></div></section>${follow}`;
 }
 
@@ -3110,32 +2685,21 @@ async function vsLink(btn) {
   }
 }
 
-// The card's songs as the start of weekly stations. The link is the account, so nothing is asked of Google; with
-// every seat taken, Google is how they wait.
+// The card's songs as the start of a list every day. The link is the way in: nothing is asked of Google.
 function followHTML() {
-  const j = S.me?.join_link, g = S.me?.google?.configured;
-  if (!GUEST?.link || !j || j === 'invite' || (j === 'full' && !g)) return '';
-  const full = j === 'full';
-  if (Player.down) return `<section class="sec g-next g-follow"><h2>${t('按这些歌，每周给你挑新歌')}<small>${t('电台在 YouTube 上播放，这里现在打不开 YouTube。换个能打开的网络再回来就能开始，歌单会一直留着。')}</small></h2></section>`;
-  return `<section class="sec g-next g-follow"><h2>${t('按这些歌，每周给你挑新歌')}<small>${full ? t('名额暂时满了。先用 Google 登记，空出位置之后再来，就从这份歌单直接开始。') : t('几分钟后出第一期电台，在 YouTube 上播放。')}</small></h2>
-    <div class="g-acts"><button class="btn" data-k="follow">${full ? `${G_LOGO}<span>${t('用 Google 登记')}</span>` : `<span>${t('从这份歌单开始')}</span>${I.go}`}</button></div>
-    <p class="fine">${GUEST.source === 'qq' ? t('知音会定期重读这份歌单，歌名、歌手和估出来的喜欢时间会发给 Anthropic（Claude）来挑歌。') : t('知音会定期重读这份歌单和公开的听歌排行，歌名、歌手和喜欢时间会发给 Anthropic（Claude）来挑歌。')} <a href="/privacy">${t('知音怎么用你的数据')}</a></p></section>`;
+  if (!GUEST?.link || !S.me?.ways?.open) return '';
+  if (Player.down) return `<section class="sec g-next g-follow"><h2>${t('按这些歌，每天给你排一张歌单')}<small>${t('歌在 YouTube 上播放，这里现在打不开 YouTube。换个能打开的网络再回来就能开始，这张唱片会一直留着。')}</small></h2></section>`;
+  return `<section class="sec g-next g-follow"><h2>${t('按这些歌，每天给你排一张歌单')}<small>${t('有你喜欢的，也有你没听过、多半会喜欢的。')}</small></h2>
+    <div class="g-acts"><button class="btn" data-k="follow"><span>${t('开始听')}</span>${I.go}</button></div>
+    <p class="fine">${t('知音会定期重读这份歌单，歌名、歌手和喜欢的时间会发给 Anthropic 的 Claude 来挑歌。')} <a href="/privacy">${t('知音怎么用你的数据')}</a></p></section>`;
 }
 
 async function follow(btn) {
   btn.disabled = true;
   try {
-    let r;
-    try {
-      r = await api('/api/card/follow', { link: GUEST.link, token: GUEST.follow || '' });
-    } catch (e) {
-      if (e.code !== 'stale') throw e;
-      await makeCard(GUEST.link, false, true);   // drawn before this was needed, or a week ago: read the list again
-      r = await api('/api/card/follow', { link: GUEST.link, token: GUEST.follow || '' });
-    }
-    // the record became the account: it is no longer this browser's to start from again. On the way to Google's
-    // waitlist it stays, so cancelling there comes back to it
-    if (r.go === '/') { GUEST = null; store.del('guest'); }
+    const r = await api('/api/card/follow', { link: GUEST.list || GUEST.link });
+    GUEST = null;   // the record became the account
+    store.del('guest');
     location.href = r.go;
   } catch (e) {
     toast(e.message);
@@ -3179,11 +2743,6 @@ async function makeCard(link, again, quiet) {
   }
 }
 
-async function followOn(link) {
-  if (GUEST?.link !== link) await makeCard(link);
-  if (GUEST?.link === link) $('.g-follow')?.scrollIntoView({ block: 'center' });
-}
-
 function leaveGuest() {
   GUEST = null;
   store.del('guest');
@@ -3208,15 +2767,6 @@ const playable = (text) => (EAR?.pics ? esc(text) : esc(text).replace(/《([^》
   // a link, not a button: a button is laid out as one box, so a long title would break away from its sentence
   return s ? `<a class="song" href="#" role="button" data-play="${s.vid}">${m}</a>` : m;
 }));
-
-// YouTube Data API quotas reset at midnight Pacific time.
-function quotaReset() {
-  const now = new Date();
-  const pt = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
-  const at = new Date(now.getTime() + ((24 - pt.getHours()) * 3600 - pt.getMinutes() * 60 - pt.getSeconds()) * 1000);
-  const hm = `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`;
-  return at.toDateString() === now.toDateString() ? t('今天 {hm}', { hm }) : t('明天 {hm}', { hm });
-}
 
 /* ---------- what the listening says: songs played often without a like, a YouTube Music history, how picks fare ---------- */
 const LOVES_SHOWN = 8;
@@ -3247,7 +2797,7 @@ function loveRow(r, i) {
 
 const monthOf = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(LANG, { year: 'numeric', month: 'short' }) : '');
 function historyHTML(h) {
-  if (SAMPLE() || S.me?.netease) return '';
+  if (SAMPLE()) return '';
   const pick = `<label class="tb">${h ? t('重新导入') : t('选择文件')}<input type="file" data-hist accept=".zip,.json,.html,application/zip,application/json,text/html" hidden></label>`;
   const busy = histBusy || (S.jobs?.history?.running ? t('正在从播放记录里找你常听的歌') : '');
   if (busy) return `<div class="hist"><div><b>${t('YouTube Music 播放记录')}</b><p class="busy">${esc(busy)}</p></div></div>`;
@@ -4018,14 +3568,12 @@ function hueSat(r, g, b) {
 /* ---------- routing ---------- */
 function route() {
   if (!S) return;   // a hash change before the state is in: boot routes once it is
-  view = location.hash === '#ear' ? 'ear' : 'listen';
+  view = 'ear';
   if (view !== 'ear' && E.anim) stopReplay();
   if (view === 'ear' && prefs.imm) immersive(false);
-  $('#earLink').toggleAttribute('aria-current', view === 'ear');
-  $$('#tabs [data-tab]').forEach((t) => t.toggleAttribute('aria-current', t.dataset.tab === view));
   frameAway = false;
   placeCard();
-  if (view === 'ear') renderEar(); else renderListen();
+  renderEar();
   renderStations();
   scrollTo(0, 0);
 }
@@ -4038,7 +3586,7 @@ document.addEventListener('change', (e) => {
 /* ---------- actions ---------- */
 async function act(k, btn) {
   const p = cur();
-  if (k === 'join' || (SAMPLE() && NEEDS_ACCOUNT.has(k))) return openJoin(k);
+  if (k === 'join' || (SAMPLE() && NEEDS_ACCOUNT.has(k))) return toFront();
   if (k === 'toggle') Player.toggle();
   else if (k === 'next') next();
   else if (k === 'prev') prev();
@@ -4050,7 +3598,6 @@ async function act(k, btn) {
   else if (k === 'relabel') relabel(btn);
   else if (k === 'radio') { closeMenu(); continueFrom(null); }
   else if (k === 'lanenote') openLaneNote();
-  else if (k === 'unaskcur') { closeMenu(); unask(+Q.key.slice(4)); }
   else if (k === 'lyrics') toggleLyrics();
   else if (k === 'tab-lyr') toggleLyrics(true);
   else if (k === 'tab-q') { if (Lyr.data) toggleLyrics(false); }
@@ -4067,24 +3614,7 @@ async function act(k, btn) {
     Lyr.render();
     Lyr.sync(true);
   } else if (k === 'extend') { btn.disabled = true; await extend(false); btn.disabled = false; }
-  else if (k === 'refresh') startRefresh();
-  else if (k === 'unask') unask(+btn.dataset.c);
-  else if (k === 'unaskall') unask(null);
   else if (k === 'setup') { try { await api('/api/setup', {}); await reload(); poll(); } catch (err) { toast(err.message); } }
-  else if (k === 'thinswap') {
-    thinSwap = !thinSwap;
-    renderStations();
-    $('#stations').scrollLeft = 0;   // on a phone the card sits in the sideways strip
-    if (thinSwap) $('#neForm input')?.focus({ preventScroll: true });
-  }
-  else if (k === 'synclikes') {
-    const on = btn.getAttribute('aria-checked') !== 'true';
-    btn.setAttribute('aria-checked', on);
-    const r = await api('/api/account/sync-likes', { on });
-    if (r.grant) { location.href = r.grant; return; }
-    S.me = r;
-    toast(on ? t('之后的喜欢会同步到 YouTube Music') : t('喜欢只记在知音，不再同步'));
-  } else if (k === 'device') { const r = await api('/api/account/device', {}); shownLink = { kind: 'device', url: r.url }; renderSheet(); }
   else if (k === 'copy') {
     const input = btn.parentElement.querySelector('input');
     try { await navigator.clipboard.writeText(input.value); toast(t('已复制')); } catch { input.select(); }
@@ -4099,25 +3629,13 @@ async function act(k, btn) {
     await api('/auth/logout', {});
     location.href = '/login';
   }
-  else if (k === 'delete') {
-    if (!btn.dataset.armed) {
-      btn.dataset.armed = '1';
-      btn.textContent = t('再点一次确认删除');
-      setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = t('删除'); } }, 4000);
-      return;
-    }
-    await api('/api/account/delete', {});
-    location.href = '/login';
-  }
   else if (k === 'replay') replay();
   else if (k === 'grelabel' && GUEST) { btn.disabled = true; await makeCard(GUEST.link, true); }
   else if (k === 'gnew') leaveGuest();
   else if (k === 'follow' && GUEST) follow(btn);
   else if (k === 'vslink' && GUEST) vsLink(btn);
   else if (k === 'vsjump') $('.g-vs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  else if (k === 'jpick') { if (btn.dataset.app === 'yt') openJoin($('#join').dataset.why, 'yt'); else { $('#join').close(); toMaker(btn.dataset.app); } }
-  else if (k === 'jback') openJoin($('#join').dataset.why);
-  else if (k === 'jyt') openJoin('', 'yt');
+  else if (k === 'jyt') toFront('youtube');
   else if (k === 'mkapp') pickMakerApp(btn.dataset.app);
   else if (k === 'lovesmore') { lovesAll = !lovesAll; renderEar(); }
   else if (k === 'listsadd') { listsAdd = true; renderEar(); $('#listsForm input')?.focus(); }
@@ -4129,10 +3647,9 @@ async function act(k, btn) {
   }
   else if (k === 'menu') accountMenu(btn);
   else if (k === 'stmenu') stationMenu(btn);
-  else if (k === 'settings') openSettings();
-  else if (k === 'closesheet') $('#sheet').close();
+  else if (k === 'settings') toFront('settings');
   else if (k === 'keys') openKeys();
-  else if (k === 'ask') openAsk();
+  else if (k === 'ask') toFront('search');
   else if (k === 'readmore') { $('#prose').classList.add('open'); btn.remove(); }
   else if (k === 'ytm') {
     closeMenu();
@@ -4189,8 +3706,6 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const lb = e.target.closest('button[data-lang]');
-  if (lb) { setLang(lb.dataset.lang); return; }
   const back = e.target.closest('[data-notme-song], [data-notme-artist]');
   if (back) {
     back.disabled = true;
@@ -4222,7 +3737,7 @@ document.addEventListener('click', (e) => {
 });
 
 function onKey(e) {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return $('#composer').open ? $('#composer').close() : openAsk(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return toFront('search'); }
   if (e.target.closest?.('input, textarea')) { if (e.key === 'Escape' && !e.target.closest('dialog')) e.target.blur(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.querySelector('dialog[open]')) return;
@@ -4243,10 +3758,10 @@ function onKey(e) {
   else if (e.key === ']') Lyr.nudge(0.25);
   else if (e.key === 'ArrowRight') Player.seekTo(Player.time()[0] + 10);
   else if (e.key === 'ArrowLeft') Player.seekTo(Player.time()[0] - 10);
-  else if (k === '/') { e.preventDefault(); window.focus(); openAsk(); }
+  else if (k === '/') { e.preventDefault(); toFront('search'); }
   else if (e.key === '?') openKeys();
   else if (/^[1-9]$/.test(e.key)) { const s = ST.filter((x) => !x.pending)[+e.key - 1]; if (s) selectStation(s.key); }
-  else if (k === 'escape') { if (prefs.imm) immersive(false); else if (view === 'ear') location.hash = ''; }
+  else if (k === 'escape') { if (prefs.imm) immersive(false); }
 }
 document.addEventListener('keydown', onKey);
 
@@ -4283,65 +3798,7 @@ document.addEventListener('submit', async (e) => {
     }
     return;
   }
-  if (e.target.id === 'neForm') {
-    e.preventDefault();
-    const f = e.target, link = f.link.value.trim(), b = f.querySelector('button'), err = f.querySelector('.mk-err');
-    if (!link) { f.link.focus(); return; }
-    b.disabled = true;
-    err.textContent = '';
-    try {
-      const r = await api('/api/netease', { link });
-      thinSwap = false;
-      S.jobs = r.jobs;
-      await reload();
-      poll();
-    } catch (x) {
-      err.textContent = x.message;
-      b.disabled = false;
-    }
-    return;
-  }
-  if (e.target.id !== 'invite') return;
-  e.preventDefault();
-  const name = e.target.name.value.trim();
-  if (!name) return;
-  try {
-    const r = await api('/api/invite', { name });
-    shownLink = { kind: 'invite', url: r.url };
-    friends = null;
-    renderSheet();
-    toast(t('把链接发给{name}，{n} 天内有效', { name, n: r.days }));
-  } catch (err) { toast(err.message); }
 });
-
-async function submitAsk() {
-  if (SAMPLE()) { $('#composer').close(); return openJoin('ask'); }
-  const input = $('#askInput'), q = input.value.trim();
-  if (!q) return;
-  if (!canAsk()) return toast(t('电台准备好之后，才能用一句话点歌'));
-  try {
-    await api('/api/ask', { q });
-    const box = input.getBoundingClientRect();
-    pendingAsk = q.length > 16 ? `${q.slice(0, 16)}…` : q;
-    input.value = '';
-    $('#composer').close();
-    buildStations();
-    renderStations();
-    flyAsk(pendingAsk, box);
-    poll();
-    toast(t('在找了，一分钟左右。先接着听'));
-  } catch (err) {
-    toast(err.code === 'busy' ? t('上一个还在找，稍等一下') : t('没发出去：{e}', { e: err.message }));
-  }
-}
-$('#ask').onsubmit = (e) => { e.preventDefault(); submitAsk(); };
-
-async function startRefresh() {
-  try { await api('/api/refresh', {}); } catch { /* already running */ }
-  S.jobs = await api('/api/jobs');
-  renderStations();
-  poll();
-}
 
 /* ---------- background jobs ---------- */
 let polling = false;
@@ -4368,7 +3825,6 @@ async function poll() {
 
 let earTick = 0;
 async function finished(done) {
-  const prevEd = S.edition?.id;
   await reload();
   for (const [k, j] of done) {
     if (k === 'label') {
@@ -4376,29 +3832,7 @@ async function finished(done) {
       loadEar();
       continue;
     }
-    if (k === 'ask') {
-      pendingAsk = null;
-      buildStations();
-      renderStations();
-      if (j.error) { toast(t('没找到合适的：{e}', { e: j.error.slice(0, 60) })); continue; }
-      const a = ST.find((s) => s.group === 'ask');
-      if (!a) continue;
-      if (!Player.playing) selectStation(a.key, true);
-      else toast(t('「{name}」准备好了', { name: a.name }), [[t('现在听'), () => selectStation(a.key)]], 9000);
-    }
-    if (k === 'setup' && !j.error && ready() && view === 'ear') {
-      toast(t('你的电台准备好了'), [[t('去听'), () => { location.hash = ''; const d = defaultStation(); if (d) selectStation(d.key); }]], 12000);
-      continue;
-    }
-    if (k === 'setup' && !j.error && ready()) {
-      if (!Q || Q.key === 'warm') {
-        const d = defaultStation();
-        if (Q && Player.playing) toast(t('你的电台准备好了'), [[t('现在听'), () => selectStation(d.key)]], 12000);
-        else if (d) { Q = queueOf(d); renderListen(); loadTrack(false); toast(t('你的电台准备好了')); }
-      } else toast(t('你的电台准备好了'));
-      continue;
-    }
-    if (k === 'sync' && !j.error) { if (view === 'ear') renderEar(); continue; }
+    if (k === 'setup' || k === 'sync') { if (!j.error) renderEar(); continue; }
     if (k === 'lists') {
       if (j.error) toast(t('没读到歌单：{e}', { e: j.error.slice(0, 120) }), [], 9000);
       else toast(t('歌单读好了'));
@@ -4415,12 +3849,7 @@ async function finished(done) {
       if (S.me?.lang !== LANG) { location.reload(); return; }
       EAR = null;
       route();
-      renderSheet();
       continue;
-    }
-    if (k === 'refresh' && !j.error && S.edition?.id !== prevEd) {
-      if (!Q) { const d = defaultStation(); if (d) { Q = queueOf(d); renderListen(); loadTrack(false); } }
-      toast(t('电台换了新一期'));
     }
   }
 }
@@ -4447,9 +3876,6 @@ async function reload() {
   if (k !== earKey) { earKey = k; earStale = true; }
   if (!ready() && S.me.status !== 'new' && !WARM) loadWarm();
   if (ready() && Q?.key !== 'warm') WARM = null;
-  $('#askInput').disabled = SAMPLE() ? !(ready() && S.portrait) : !canAsk() && !canFind();
-  $('#askInput').placeholder = SAMPLE() ? t('想听点什么？说说场景或心情') : canAsk() ? t('搜你的喜欢，或说说想听什么') : t('搜你喜欢过的歌');
-  $('#askOpen').classList.toggle('wait', $('#askInput').disabled);
   fb.clear();
   for (const f of [...S.feedback].reverse()) fb.set(f.vid, f.action);
   buildStations();
@@ -4495,17 +3921,12 @@ async function boot() {
     if (back) startSrc = 'resume';
   }
   Player.init();
-  // a listener who just joined lands on their record, which is drawn within seconds; stations take a while
-  if (!location.hash && ['importing', 'building'].includes(S.me?.status)) history.replaceState(null, '', '#ear');
-  // ?ne= is a NetEase card coming back from an app's own browser, where Google wouldn't sign in
+  // ?ne= is a link pasted on the front page by somebody whose network won't open YouTube: a record is what they can have
   const ne = location.pathname === '/card' && SAMPLE() ? new URLSearchParams(location.search).get('ne') : null;
   const vs = location.pathname === '/card' && SAMPLE() ? new URLSearchParams(location.search).get('vs') : null;
-  if (location.pathname === '/card') { MAKE = SAMPLE() && !GUEST && !ne; history.replaceState(null, '', '/#ear'); }
-  // whose likes most likely live in NetEase or QQ Music (or who already drew a record from them): the sample's
-  // stations can't be theirs without that link
-  else if (SAMPLE() && !location.hash && (guest() || LANG === 'zh-Hans')) { MAKE = !guest(); history.replaceState(null, '', '/#ear'); }
+  if (location.pathname === '/card') { MAKE = SAMPLE() && !GUEST && !ne; history.replaceState(null, '', '/ear'); }
   route();
-  if (ne) followOn(ne);
+  if (ne) makeCard(ne);
   if (vs && vs !== VS?.id) loadVs(vs);
   if (cur()) { Player.load(cur(), false); trackChanged(); }
   if (Object.values(S.jobs || {}).some((j) => j?.running)) poll();

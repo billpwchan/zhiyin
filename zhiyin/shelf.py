@@ -1,11 +1,12 @@
 """Everything a player shows, in one read: the listener's whole library, today's list, their kinds of music and the
 songs waiting to be met, compact enough to keep on a phone. The catalogue (search, artists, albums) is read as needed.
 Also which Apple Music song each one is, so a phone can play it with the screen off (YouTube allows no player that does)."""
+import random
 import re
 import time
 from collections import Counter
 
-from . import audio, daily, edition, i18n, library, llm, rotation, signals, store, taste, where, ytm
+from . import audio, daily, edition, i18n, library, llm, rotation, settings, signals, store, taste, where, ytm
 from .text import fold
 
 TIDY_MODEL = "sonnet"
@@ -96,18 +97,47 @@ def _row(t: dict, lang: str, tidied=None, apple=None, **more) -> dict:
     return r | {k: v for k, v in more.items() if v not in (None, "", [])}
 
 
+def _kept(s: dict) -> dict:
+    """A song as a day's list keeps it, with what the page shows when YouTube Music hasn't been asked about it yet."""
+    d = {"vid": s["vid"], "title": s["title"], "artist": ", ".join(a["name"] for a in s["artists"][:2]), "kind": s["kind"],
+         "lane": s.get("lane"), "fit": s.get("fit")}
+    if s["kind"] != "mine" and not ytm.cached("track", s["vid"]):
+        d["as"] = {k: s.get(k) for k in ("artists", "album", "thumb", "dur", "type", "year")}
+    return d
+
+
 def today() -> dict:
-    """Today's list. The owner's is written into YouTube Music at five; anybody else's is made when they first look."""
+    """Today's list. The owner's is written into YouTube Music at five; anybody else's is made when they first look.
+    One made before their stations were (`plain`), or while their likes are still being read, gives way to a better, and
+    so does one made from fewer of the songs they have liked here."""
     st, date = daily.load(), time.strftime("%Y-%m-%d")
     last = st["days"][-1] if st["days"] else None
-    if last and (last["date"] == date or st["pid"]):
+    ready = bool((store.read_json(store.EDITION) or {}).get("lanes"))
+    n = 0 if ready else store.db().execute("select count(*) from feedback where uid=? and action='like'", (store.uid(),)).fetchone()[0]
+    stale = last and last.get("plain") and (ready or n >= max(last["plain"] + 3, last["plain"] * 1.25))
+    if last and ((last["date"] == date and not stale) or st["pid"]):
         return {"date": last["date"], "pid": st["pid"], "songs": last["songs"]}
-    songs = [{"vid": s["vid"], "title": s["title"], "artist": ", ".join(a["name"] for a in s["artists"][:2]), "kind": s["kind"],
-              "lane": s.get("lane"), "fit": s.get("fit")} for s in daily.choose()]
-    if songs:
-        st["days"] = [d for d in st["days"] if daily._ago(d["date"], time.time()) < daily.KEEP_DAYS] + [{"date": date, "songs": songs}]
+    songs = [_kept(s) for s in daily.choose()]
+    if songs and not library.progress():
+        st["days"] = [d for d in st["days"] if d["date"] != date and daily._ago(d["date"], time.time()) < daily.KEEP_DAYS] + [
+            {"date": date, "songs": songs, **({} if ready else {"plain": max(1, n)})}]
         store.write_json(store.DAILY, st)
     return {"date": date, "pid": None, "songs": songs}
+
+
+def near(lane: str | None, vid: str | None, skip: list[str], lang: str | None = None) -> list[dict]:
+    """Songs they haven't got, near one kind of music or one song: what plays when the picks have run out."""
+    prof = store.read_json(store.PROFILE) or {}
+    l = next((x for x in prof.get("lanes", []) if x["key"] == lane), None)
+    if vid:
+        seeds = [{"vid": vid}]
+    elif l:
+        own = [t for t in library.load() if not t["long"] and t["type"] in ("ATV", "OMV") and prof.get("assign", {}).get(t["vid"], [])[:1] == [lane]]
+        seeds = random.sample(own, min(5, len(own)))
+    else:
+        seeds = None
+    got = daily.nearby(20, seeds, skip, l["langs"] if l else None, random.Random())
+    return _out(got, lang or i18n.of())
 
 
 def home(lang: str | None = None) -> dict:
@@ -120,8 +150,8 @@ def home(lang: str | None = None) -> dict:
     edition.ground([p for l in ed["lanes"] for p in l["picks"] + l.get("reserve", [])])
     why = {p["vid"]: p.get("reason") for l in ed["lanes"] for p in l["picks"] + l.get("reserve", [])}
     now, mine = today(), {t["vid"] for t in lib}
-    fresh, _, _ = daily.pools(time.time())
-    word = {r["vid"]: r for r in con.execute("select vid, action, lane, ts from feedback where uid=?", (uid,))}
+    fresh = daily.pools(time.time())[0]
+    word = {r["vid"]: r for r in con.execute("select vid, action, lane, ts, title, artist, artist_id from feedback where uid=?", (uid,))}
     said = {v: r["action"] for v, r in word.items()}
 
     heard, last = Counter(), {}
@@ -134,11 +164,13 @@ def home(lang: str | None = None) -> dict:
 
     new = {s["vid"]: s for s in fresh if s["vid"] not in mine}
     for s in now["songs"]:
-        if s["vid"] not in mine and s["vid"] not in new and (x := daily._song(s["vid"], s["kind"], lane=s.get("lane"), fit=s.get("fit"))):
+        if s["vid"] not in mine and s["vid"] not in new and (x := daily._song(s["vid"], s["kind"], lane=s.get("lane"), fit=s.get("fit"))
+                                                             or (s.get("as") and {**s, **s["as"]})):
             new[s["vid"]] = x
     for v, r in word.items():   # liked here and not in YouTube's list yet (or ever, where writing there is off)
-        if r["action"] == "like" and v not in mine and v not in new and (x := daily._song(v, "like", lane=r["lane"])):
-            new[v] = x
+        if r["action"] == "like" and v not in mine and v not in new:
+            new[v] = daily._song(v, "like", lane=r["lane"]) or {"vid": v, "title": r["title"] or v, "lane": r["lane"],
+                                                                "artists": [{"name": r["artist"] or "", "id": r["artist_id"]}]}
     vids = [t["vid"] for t in lib] + list(new)
     clean, apple = _all(con, "tidy", vids), _all(con, "apple", vids)
     songs = [_row(t, lang, clean.get(t["vid"]), apple.get(t["vid"]), k="mine", at=t.get("liked_est") or "", l=[x for x in assign.get(t["vid"], []) if x != "none"],
@@ -156,8 +188,8 @@ def home(lang: str | None = None) -> dict:
     except Exception:   # noqa: BLE001 - no vectors yet: the player then orders without sound
         pass
     pl = prof.get("lang", "zh-Hans")
-    lanes = [{"k": l["key"], "n": i18n.localize(l["name"], pl, lang), "w": i18n.localize(l.get("when") or "", pl, lang)}
-             for l in prof.get("lanes", [])]
+    lanes = [{"k": l["key"], "n": i18n.localize(l["name"], pl, lang), "w": i18n.localize(l.get("when") or "", pl, lang),
+              "o": settings.lane_view(l)["note"]} for l in prof.get("lanes", [])]
     at = where.places(fetch=False)
     return {"date": now["date"], "pid": now["pid"], "today": [[s["vid"], s["kind"]] for s in now["songs"]], "lanes": lanes, "songs": songs,
             "no": list({v for v, a in said.items() if a == "dislike"} | rotation.resting()), "country": at[0] if len(at) == 1 else None}
@@ -181,9 +213,9 @@ def search(q: str, lang: str | None = None) -> dict:
     lang = lang or i18n.of()
     with store.Pool(2) as ex:
         songs, artists = ex.submit(_quiet, ytm.search, q, "songs", 20, other=[]), ex.submit(_quiet, ytm.search, q, "artists", 6, other=[])
-        songs, artists = songs.result(), artists.result()[:6]
-    with store.Pool(4) as ex:
-        pages = list(ex.map(lambda a: _quiet(ytm.artist, a["id"], other={}), artists[:4]))
+        songs, artists = songs.result(), artists.result()[:4]
+    with store.Pool(4) as ex:   # (a search kept from before had no pictures: those come from the artist's page)
+        pages = list(ex.map(lambda a: a if a.get("thumb") else _quiet(ytm.artist, a["id"], other={}), artists))
     return {"songs": _out(songs, lang), "artists": [_face(p, lang) for p in pages if p.get("name")]}
 
 
@@ -198,17 +230,13 @@ def artist(cid: str, lang: str | None = None) -> dict | None:
     if not a.get("name"):
         return None
 
-    def sleeve(r):
-        al = _quiet(ytm.album, r["id"], other={}) or {}
-        return {"id": r["id"], "kind": r["kind"], "title": i18n.for_reader({"vid": "", "title": r["title"], "artists": []}, lang)["title"],
-                "year": str(r.get("year") or ""), "thumb": al["tracks"][0]["thumb"]} if al.get("tracks") else None
     with store.Pool(6) as ex:
-        releases = [x for x in ex.map(sleeve, a["releases"][:18]) if x and x["thumb"]]
+        every = ex.submit(_quiet, ytm.artist_all, cid, other=None)
         near = [x for x in ex.map(lambda r: _quiet(ytm.artist, r["id"], other={}), a["related"][:10]) if x.get("name")]
-    songs, have = list(a["songs"]), {t["vid"] for t in a["songs"]}
-    # the artist's page lists five; a search by name brings the rest of what people play
-    songs += [t for t in _quiet(ytm.search, a["name"], "songs", 40, other=[]) if t["vid"] not in have and any(x.get("id") == cid for x in t["artists"])]
-    return _face(a, lang) | {"songs": _out(songs[:24], lang), "releases": releases, "related": [_face(x, lang) for x in near]}
+        every = every.result() or {"songs": a["songs"], "releases": []}
+    releases = [{"id": r["id"], "kind": r["kind"], "title": i18n.for_reader({"vid": "", "title": r["title"], "artists": []}, lang)["title"],
+                 "year": str(r.get("year") or ""), "thumb": r["thumb"]} for r in every["releases"] if r["id"] and r["thumb"]]
+    return _face(a, lang) | {"songs": _out(every["songs"], lang), "releases": releases, "related": [_face(x, lang) for x in near]}
 
 
 def album(aid: str, lang: str | None = None) -> dict | None:
@@ -228,6 +256,23 @@ def asks(lang: str | None = None) -> list[dict]:
     apple = _all(_db(), "apple", [p["vid"] for a in got for p in a["picks"]])
     return [{"id": str(a["created"]), "q": a["q"], "name": a.get("intent") or a["q"],
              "songs": [_row(p, lang, None, apple.get(p["vid"]), k="new", f=p.get("fit"), why=p.get("reason")) for p in a["picks"]]} for a in got]
+
+
+def refused(lang: str | None = None) -> dict:
+    """What they turned away, newest first: songs and singers never recommended, and likes resting for a while. All of
+    it can be taken back."""
+    lang, con, uid = lang or i18n.of(), _db(), store.uid()
+    out = {"songs": [], "artists": [], "resting": []}
+    for r in con.execute("select vid, title, artist, artist_id, scope from feedback where uid=? and action='dislike' order by ts desc", (uid,)):
+        if r["scope"] == "artist":
+            out["artists"].append({"v": r["vid"], "name": r["artist"], "id": r["artist_id"]})
+        else:
+            out["songs"].append(daily._song(r["vid"], "new") or {"vid": r["vid"], "title": r["title"] or r["vid"], "artists": [{"name": r["artist"] or "", "id": r["artist_id"]}]})
+    rest = rotation.resting()
+    apple = _all(con, "apple", [t["vid"] for t in out["songs"]])
+    out["songs"] = [_row(t, lang, None, apple.get(t["vid"])) for t in out["songs"]]
+    out["resting"] = [_row(t, lang) for t in library.load() if t["vid"] in rest]
+    return out
 
 
 def unlike(vid: str) -> dict | None:

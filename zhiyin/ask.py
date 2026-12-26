@@ -1,6 +1,9 @@
+"""A list made to one listener's words. Claude plans it and picks; when it can't, the words are searched as they are, so
+asking always brings something to play."""
 import time
 
 from . import candidates, edition, i18n, library, llm, rank, settings, store, where, ytm
+from .text import is_version
 
 
 PLAN_SCHEMA = {
@@ -30,7 +33,14 @@ You see their listening lanes and, per lane, the songs they like most right now 
 - avoid: what would be wrong for this request."""
 
 
+KEPT = 200   # lists kept per listener
+PICKS = 20
+KNOWN = 5
+
+
 def _lane_digest(prof, tracks, per_lane=14):
+    if not prof["lanes"]:   # no kinds of music worked out yet: what they like, as it is
+        return "## none\n" + "\n".join(f"{t['rank']}|{t['title']}|{', '.join(a['name'] for a in t['artists'])}" for t in [t for t in tracks if not t["long"]][:80])
     assign = prof.get("assign", {})
     by_lane = {}
     for t in tracks:
@@ -46,14 +56,42 @@ def _lane_digest(prof, tracks, per_lane=14):
     return "\n\n".join(parts)
 
 
+def _as_said(question: str) -> dict:
+    """The plan when Claude can't make one: search for the words themselves."""
+    return {"intent": question, "lane": "none", "seeds": [], "artists": [], "queries": [question], "langs": [], "energy": [], "avoid": []}
+
+
+def _from_lists(question: str, known, cands: dict) -> None:
+    """Songs from the playlists people made under these words, those in several of them first."""
+    with store.Pool(4) as ex:
+        lists = list(ex.map(lambda p: ytm.playlist(p["id"]), ytm.playlists(question)[:5]))
+    for pl in lists:
+        for pos, t in enumerate(pl["tracks"][:60]):
+            if known.reject(t) or not t["artists"] or not 90 <= (t["dur"] or 200) <= 600 or is_version(t["title"]):
+                continue
+            c = cands.setdefault(t["vid"], {**t, "support": 0.0, "via": [], "sources": [], "familiar": known.artist_familiarity(t["artists"]), "knows": None})
+            c["support"] += 0.6 / (1 + pos / 30)
+            c["sources"] = sorted(set(c["sources"]) | {"search"})
+
+
 def run(question: str, log=print) -> dict:
+    with llm.waited():
+        return _run(question, log)
+
+
+def _run(question: str, log) -> dict:
     t0 = time.time()
-    prof = store.read_json(store.PROFILE)
+    prof = store.read_json(store.PROFILE) or {"lanes": []}
     tracks = library.load()
     by_rank = {t["rank"]: t for t in tracks}
+    thin = len(tracks) < KNOWN   # there is little of theirs to weigh the picks against: a lighter model does as well
     log(i18n.tr("理解需求"))
-    plan = llm.call(f"REQUEST: {question}\n\nLANES:\n{_lane_digest(prof, tracks)}", PLAN_SYSTEM.replace("@INTENT@", i18n.write("intent")), PLAN_SCHEMA,
-                    model="sonnet", timeout=300)
+    try:
+        plan, read = llm.call(f"REQUEST: {question}\n\nLANES:\n{_lane_digest(prof, tracks)}", PLAN_SYSTEM.replace("@INTENT@", i18n.write("intent")),
+                              PLAN_SCHEMA, model="haiku" if thin else "sonnet", timeout=300), True
+    except llm.LLMError as e:
+        print(f"zhiyin: a request planned without Claude: {e}", flush=True)
+        plan, read = _as_said(question), False
     known = candidates.Known(tracks, prof)
     known.recent_shown, known.just_shown = set(), set()
     lane_base = next((l for l in prof["lanes"] if l["key"] == plan["lane"]), None)
@@ -83,14 +121,27 @@ def run(question: str, log=print) -> dict:
                                                 "knows": None if fam else known.artist_known(t["artists"])})
                 c["support"] += 0.8 / (1 + pos)
                 c["sources"] = sorted(set(c["sources"]) | {"search"})
+    if not read or len(cands) < 2 * PICKS:
+        _from_lists(question, known, cands)
     cands = {c["vid"]: c for c in where.sift(list(cands.values()))}
-    pre = candidates.shortlist(lane, cands, k=40)
+    if not cands:
+        raise RuntimeError(i18n.tr("没有找到能放的歌，换个说法再试"))
+    pre = candidates.shortlist(lane, cands, k=60)
     lane["audio_lane"] = plan["lane"] if lane_base else None
     # Previews from Deezer only: the iTunes fallback is rate-limited and a request should come back within a minute.
     built, tst = edition.listen([(lane, seeds, g, pre)], (tracks, prof), log, itunes_budget=0, text=question)
-    sl = built[0][3][:26]
+    sl = built[0][3][:44]
     log(i18n.tr("{n} 首候选，编辑挑选中", n=len(cands)))
-    picks = rank.pick(lane, sl, seeds, edition.negatives(), model="opus")[:10]
+    try:
+        picks = rank.pick(lane, sl, seeds, edition.negatives(), model="haiku" if thin else "opus", most=PICKS)[:PICKS] if read else []
+    except llm.LLMError as e:
+        print(f"zhiyin: a request picked without Claude: {e}", flush=True)
+        picks = []
+    if not picks:   # in the order the search and the sound put them, an artist once
+        first = {}
+        for c in sl:
+            first.setdefault(c["artists"][0]["name"], {**c, "fit": 0, "reason": ""})
+        picks = list(first.values())[:PICKS]
     for p in picks:
         p["because"] = edition.because(p, seeds)
     edition.prefer_record(picks, known)
@@ -100,6 +151,6 @@ def run(question: str, log=print) -> dict:
     result = {"q": question, "lang": i18n.of(), "intent": plan["intent"], "lane": plan["lane"], "created": store.now(),
               "took": round(time.time() - t0), "picks": [edition._public(p) for p in picks]}
     hist = store.read_json(store.ASKS) or []
-    store.write_json(store.ASKS, [result] + hist[:19])
+    store.write_json(store.ASKS, [result] + hist[:KEPT - 1])
     log(i18n.tr("完成，用时 {s} 秒", s=result["took"]))
     return result

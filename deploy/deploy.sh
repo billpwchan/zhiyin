@@ -6,7 +6,8 @@
 # Settings come from the environment or deploy/local.conf (not tracked):
 #   KEY=<ssh key file>  HOST=user@host  SITE=https://zhiyin.example.com  GATEWAY_NETWORK=proxy
 #   YT_LANGUAGE=en (the YouTube Music interface language song titles are read in, e.g. zh_TW)
-#   SEATS=0 (how many people may join with Google on their own)  CDN= (the service in front of the site, if any,
+#   SEATS=0 (above 0 anybody may join; how many of them may connect YouTube before Google has verified the app)
+#   CDN= (the service in front of the site, if any,
 #   named on the privacy page, e.g. Cloudflare)
 set -euo pipefail
 cd "$(dirname "$0")/.."

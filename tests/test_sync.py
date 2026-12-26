@@ -1,7 +1,7 @@
 import time
 import pytest
 
-from zhiyin import cards, server, store
+from zhiyin import server, store
 
 
 def test_likes_made_before_connecting_go_across_once(monkeypatch):
@@ -170,12 +170,13 @@ def test_someone_not_signed_in_hears_the_sample_in_their_language_and_changes_no
     assert server._jobs.get((store.SAMPLE, "refresh")) is None     # looking never starts a build
     assert en["owner_name"] == ""
 
-    # what signed-out visitors make the server fetch from YouTube is capped, for all of them together
+    # what signed-out visitors make the server fetch from YouTube is held, for one address and for all of them together
     from zhiyin import ytm
     monkeypatch.setattr(ytm, "radio", lambda vid, limit=50: {"tracks": []})
-    monkeypatch.setattr(server, "SAMPLE_FETCHES", {**server.SAMPLE_FETCHES, "more": 2})
-    monkeypatch.setattr(server, "_sample_fetched", {k: [] for k in server.SAMPLE_FETCHES})
+    monkeypatch.setattr(server, "SAMPLE_FETCHES", {**server.SAMPLE_FETCHES, "more": (2, 3)})
+    monkeypatch.setattr(server, "_rates", {})
     assert [c.get("/api/more?vid=hp0KiJs0S5g").status_code for _ in range(3)] == [200, 200, 429]
+    assert [server._sample_may_fetch("/api/more", {}, ip) for ip in ("2.2.2.2", "2.2.2.2")] == [True, False]
 
 
 def _join(c, monkeypatch, who, mode="join", scope=None, start=None):
@@ -188,60 +189,116 @@ def _join(c, monkeypatch, who, mode="join", scope=None, start=None):
     c.cookies.clear()                     # a stranger's browser
     r = c.get(start or f"/auth/google/start?mode={mode}", follow_redirects=False)
     loc = r.headers["location"]
-    if mode == "join" and server._join_state() == "open":
+    if mode == "join" and server._yt_open():
         assert "youtube.readonly" in loc and "%2Fyoutube+" not in loc and "%2Fyoutube&" not in loc   # read only
-    if mode == "join" and server._join_state() == "full" and not start:
-        assert "youtube" not in loc   # getting on the waitlist asks only who they are
+    else:
+        assert "youtube" not in loc   # Google's hundred places are gone, or they only sign in: it says who they are
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
     c.cookies.clear()
     c.cookies.set("zy_o", state)
     return c.get(f"/auth/google/callback?state={state}&code=x", follow_redirects=False)
 
 
-def test_strangers_join_with_google_until_the_seats_run_out_then_wait(monkeypatch):
-    from fastapi.testclient import TestClient
+@pytest.fixture
+def open_door(monkeypatch):
+    """A server anybody may join, with a Google client and a key; `started` collects the jobs it would run."""
     from zhiyin import accounts, google, llm
     monkeypatch.setattr(server, "AUTH", True)
     monkeypatch.setattr(llm, "HOSTED", True)
     monkeypatch.setattr(llm, "API_KEY", True)
     monkeypatch.setattr(google, "client", lambda: {"id": "x", "secret": "y"})
+    monkeypatch.setattr(server, "_rates", {})
+    store.kv_set("yt_granted", None)
+    monkeypatch.setattr(server, "SEATS", accounts.with_google() + 5)
     started = []
-    monkeypatch.setattr(server, "_start", lambda kind, fn: started.append(kind))
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 1)
+    monkeypatch.setattr(server, "_start", lambda kind, fn: started.append((store.uid(), kind)))
+    return started
+
+
+def test_anybody_joins_with_google_and_only_reading_youtube_has_a_limit(open_door, monkeypatch):
+    from fastapi.testclient import TestClient
+    from zhiyin import accounts, google, llm
     c = TestClient(server.app)
-
-    n = accounts.joined()                   # unticking YouTube on Google's page makes no account and takes no seat
-    assert [_join(c, monkeypatch, "eve", scope="openid email").headers["location"] for _ in range(2)] == ["/login?e=noscope"] * 2
-    assert accounts.by_google("eve") is None and accounts.joined() == n
-
+    left = server._yt_places()
     r = _join(c, monkeypatch, "ann")
     assert r.status_code == 303 and r.headers["location"] == "/" and accounts.COOKIE in r.cookies
     uid = accounts.by_google("ann")
-    assert accounts.prefs(uid)["joined"] and started == ["setup"]
+    assert open_door == [(uid, "setup")] and server._yt_places() == left - 1
     with store.as_user(uid):
         assert not google.writes_back() and server._queue_rate("hp0KiJs0S5g", "LIKE") == "read-only"
         assert server._me()["sync_likes"] is False
 
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 5)
-    monkeypatch.setattr(llm, "pool_spent", lambda days: llm.POOL_USD - 1)
-    assert server._join_state() == "full"     # seats left, but not the budget for one more first setup
-    monkeypatch.setattr(llm, "pool_spent", lambda days: 0)
-    monkeypatch.setattr(server, "SEATS", accounts.joined())
-    r = _join(c, monkeypatch, "bo", scope="openid email")   # the last seat is taken: Bo goes on the waitlist
-    assert r.headers["location"] == "/login?e=full" and accounts.by_google("bo") is None
-    assert store.db().execute("select count(*) from waitlist where sub='bo'").fetchone()[0] == 1
+    # YouTube left unticked on Google's page: they are in all the same, and begin another way
+    r = _join(c, monkeypatch, "eve", scope="openid email")
+    assert r.headers["location"] == "/?google=noscope" and accounts.by_google("eve") and server._yt_places() == left - 1
 
-    con = store.db()
-    con.execute("update waitlist set admitted=1 where sub='bo'")
-    con.commit()
-    assert _join(c, monkeypatch, "bo", mode="login").headers["location"] == "/auth/google/start?mode=join&yt=1"   # signing in joins
-    assert _join(c, monkeypatch, "bo", scope="openid email").headers["location"] == "/auth/google/start?mode=join&yt=1"
-    r = _join(c, monkeypatch, "bo", start="/auth/google/start?mode=join&yt=1")
+    # Google's places are gone, and the month's money too: the door is as open as before
+    monkeypatch.setattr(server, "SEATS", server.SEATS - server._yt_places())
+    monkeypatch.setattr(llm, "pool_spent", lambda days: llm.POOL_USD)
+    assert server._ways() == {"open": True, "google": True, "youtube": False, "verified": False}
+    r = _join(c, monkeypatch, "bo", scope="openid email")
     assert r.headers["location"] == "/" and accounts.by_google("bo")
-    assert store.db().execute("select count(*) from waitlist where sub='bo'").fetchone()[0] == 0
 
     n = len(accounts.users())
-    assert _join(c, monkeypatch, "ann").headers["location"] == "/" and len(accounts.users()) == n   # back in, not twice
+    assert _join(c, monkeypatch, "ann", mode="login", scope="openid email").headers["location"] == "/" and len(accounts.users()) == n   # back in
+    accounts.delete(uid)
+    assert server._yt_places() == 0     # Google's count never goes down, so an account deleted here gives no place back
+
+
+def test_the_people_who_waited_for_a_place_walk_in_with_the_list_they_came_with(open_door, monkeypatch):
+    from fastapi.testclient import TestClient
+    from zhiyin import accounts
+    con, link = store.db(), "https://music.163.com/playlist?id=24381616"
+    con.execute("insert into waitlist(sub, email, ts, src) values ('kai', 'kai@example.com', 1, ?)", (link,))
+    con.commit()
+    r = _join(TestClient(server.app), monkeypatch, "kai", mode="login", scope="openid email")
+    uid = accounts.by_google("kai")
+    assert r.headers["location"] == "/" and accounts.prefs(uid)["netease"]["link"] == link and open_door[-1] == (uid, "setup")
+    assert con.execute("select count(*) from waitlist where sub='kai'").fetchone()[0] == 0
+
+
+def test_an_account_without_google_ties_itself_to_one_later(open_door, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from fastapi.testclient import TestClient
+    from zhiyin import accounts, google
+    c = TestClient(server.app)
+    uid = c.post("/api/start").json()["uid"]
+    assert uid and accounts.COOKIE in c.cookies and accounts.get(uid)["status"] == "new"
+    assert c.post("/api/start", headers={"X-Zhiyin-Uid": uid}).json() == {"ok": True}      # once is enough
+    monkeypatch.setattr(google, "exchange", lambda code, v: {"id_token": "zoe", "scope": "openid email"})
+    monkeypatch.setattr(google, "claims", lambda tok: {"sub": tok, "email": "zoe@example.com", "name": "Zoe"})
+    r = c.get("/auth/google/start?mode=keep", follow_redirects=False)
+    assert "youtube" not in r.headers["location"]
+    r = c.get(f"/auth/google/callback?state={parse_qs(urlparse(r.headers['location']).query)['state'][0]}&code=x", follow_redirects=False)
+    assert r.headers["location"] == "/?google=kept" and accounts.by_google("zoe") == uid
+    with store.as_user(uid):
+        me = server._me()
+    assert me["google"]["signed"] and not me["google"]["connected"]
+
+
+def test_songs_liked_here_are_a_library_and_enough_of_them_make_stations(open_door, monkeypatch):
+    from zhiyin import accounts, library, ytm
+    uid = accounts.create("")
+    monkeypatch.setattr(ytm, "track", lambda v: {"vid": v, "title": f"Song {v}", "artists": [{"name": f"A{v}", "id": None}], "album": None,
+                                                 "dur": 200, "type": "ATV", "thumb": None})
+    jobs = {}
+    monkeypatch.setattr(server, "_start", lambda kind, fn: jobs.__setitem__(kind, fn))
+    with store.as_user(uid):
+        def heart(k):
+            server.feedback(server.Feedback(vid=f"v{k:010d}", action="like", title=f"Song {k}", artist=f"A{k}"))
+            jobs["hearts"](lambda *a, **k: None)
+        heart(0)
+        assert accounts.get(uid)["status"] == "thin" and [t["source"] for t in library.load()] == ["here"] and "setup" not in jobs
+        for k in range(1, server.MIN_LIKES):
+            heart(k)
+        assert len(library.load()) == server.MIN_LIKES and "setup" in jobs      # the first stations start by themselves
+        assert not server._from_youtube(uid)                                   # nothing of it is YouTube's to take back
+
+
+def test_guards_against_a_script_are_far_past_a_person(open_door):
+    assert server._within("t", "a", 2, 60) and server._within("t", "a", 2, 60) and not server._within("t", "a", 2, 60)
+    assert server._within("t", "b", 2, 60)       # another address isn't held up
+    assert server.ASKS_PER_DAY >= 100 and server.LINK_JOINS_PER_DAY >= 100 and server.STARTS_PER_DAY >= 500
 
 
 def test_no_one_can_join_a_server_without_an_api_key(monkeypatch):
@@ -252,8 +309,9 @@ def test_no_one_can_join_a_server_without_an_api_key(monkeypatch):
     monkeypatch.setattr(llm, "API_KEY", False)
     monkeypatch.setattr(google, "client", lambda: {"id": "x", "secret": "y"})
     monkeypatch.setattr(server, "SEATS", 50)
-    assert server._join_state() == "invite"
-    r = TestClient(server.app).get("/auth/google/start?mode=join", follow_redirects=False)
+    c = TestClient(server.app)
+    assert not server._ways()["open"] and c.post("/api/start").status_code == 403
+    r = c.get("/auth/google/start?mode=join", follow_redirects=False)
     assert "youtube" not in r.headers["location"]      # quietly a plain sign-in
 
 
@@ -281,7 +339,7 @@ def test_a_like_can_stop_speaking_for_your_taste_and_come_back(monkeypatch):
         assert settings.not_me() == (set(), set())
 
 
-def test_a_taste_gets_a_new_name_a_few_times_a_day(monkeypatch):
+def test_a_taste_gets_a_new_name_as_often_as_they_like(monkeypatch):
     from fastapi.testclient import TestClient
     from zhiyin import accounts, llm
     monkeypatch.setattr(server, "AUTH", True)
@@ -291,8 +349,8 @@ def test_a_taste_gets_a_new_name_a_few_times_a_day(monkeypatch):
     uid = accounts.redeem(accounts.invite("R"))
     c = TestClient(server.app)
     c.cookies.set(accounts.COOKIE, accounts.new_session(uid))
-    codes = [c.post("/api/ear/label", json={}, headers={"X-Zhiyin-Uid": uid}).status_code for _ in range(server.LABEL_ROLLS + 1)]
-    assert codes == [200] * server.LABEL_ROLLS + [429] and started == ["label"] * server.LABEL_ROLLS
+    assert {c.post("/api/ear/label", json={}, headers={"X-Zhiyin-Uid": uid}).status_code for _ in range(12)} == {200}
+    assert started == ["label"] * 12
 
 
 def test_one_listeners_choices_never_reach_another(monkeypatch):
@@ -352,7 +410,7 @@ def test_the_way_in_is_counted_by_where_people_came_from_never_who(monkeypatch):
     con.commit()
     c = TestClient(server.app, headers=browser)
     page = c.get("/?ref=Reddit", headers={"accept-language": "en-US"}).text
-    assert 'property="og:image"' in page and "/static/og-en.png" in page and "drawn as a record" in page
+    assert 'property="og:image"' in page and "/static/og-en.png" in page and "a playlist every day" in page
     assert c.cookies.get("zy_r") == "reddit"
     c.get("/", headers={"accept-language": "en-US"})   # a second look from the same browser is not a new visit
     TestClient(server.app, headers=browser).get("/", headers={"referer": "https://www.threads.net/@x/post/1"})
@@ -395,9 +453,12 @@ def test_likes_not_read_again_in_30_days_are_deleted_but_the_account_stays(monke
     accounts.set_prefs(here, synced=now - 3 * 86400)
     accounts.set_prefs(store.OWNER, synced=old)
     with store.as_user(gone):
-        store.write_json(store.LIBRARY, {"tracks": [{"vid": "a"}]})
+        song = {"title": "t", "artists": [{"name": "x", "id": None}], "long": False}
+        store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "a", "source": "google", "rank": 0}]})
         store.write_json(store.GLIMPSE, {"songs": []})
         store.write_json(store.ASKS, {"kept": True})
+    with store.as_user(here):
+        store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "b", "source": "google", "rank": 0}]})
     con = store.db()
     con.execute("insert into feedback (uid, vid, action, ts) values (?, 'a', 'like', 0)", (gone,))
     con.commit()
@@ -421,10 +482,44 @@ def test_likes_not_read_again_in_30_days_are_deleted_but_the_account_stays(monke
         for m in many:
             accounts.set_status(m, "ready")
             accounts.set_prefs(m, synced=old)
+            with store.as_user(m):
+                store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "c", "source": "google", "rank": 0}]})
         assert server._forget_stale([accounts.get(m) for m in many + [here]]) == set()
         assert all(accounts.get(m)["status"] == "ready" for m in many)
     finally:
         accounts.set_prefs(store.OWNER, synced=owner_prefs.get("synced"))
+
+
+def test_only_what_youtube_returned_has_a_30_day_life(monkeypatch):
+    from zhiyin import accounts, google, library
+    monkeypatch.setattr(google, "disconnect", lambda uid: None)
+    song = {"title": "t", "artists": [{"name": "x", "id": None}], "long": False}
+    uid, old = accounts.create(""), time.time() - 200 * 86400
+    accounts.set_prefs(uid, synced=old, netease={"link": "https://music.163.com/playlist?id=9", "key": "163:9"})
+    with store.as_user(uid):
+        store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "n", "source": "163", "rank": 0}, {**song, "vid": "h", "source": "here", "rank": 1}]})
+        assert not server._unread_too_long(accounts.get(uid))         # a public list and songs picked here stay
+        store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "n", "source": "163", "rank": 0}, {**song, "vid": "g", "source": "google", "rank": 1}]})
+        assert server._unread_too_long(accounts.get(uid))
+        server._forget_youtube(uid)
+        assert [t["vid"] for t in library.load()] == ["n"]            # only YouTube's part goes
+    assert accounts.prefs(uid)["netease"]["key"] == "163:9" and accounts.get(uid)["status"] == "error"   # made again when they are back
+
+
+def test_a_first_run_that_failed_goes_on_for_as_long_as_its_listener_is_around(open_door, monkeypatch):
+    from zhiyin import accounts, llm
+    monkeypatch.setattr(llm, "unavailable", lambda *a: None)
+    uid = accounts.create("")
+    accounts.set_prefs(uid, netease={"link": "x", "key": "163:9"}, setup_fails=9, setup_ended=time.time() - 3700)
+    accounts.set_status(uid, "error")
+    with store.as_user(uid):
+        server._resume(accounts.get(uid))
+        assert open_door == []                                       # nine failures: not every half hour
+        server._resume(accounts.get(uid), back=True)
+        assert open_door == [(uid, "setup")]                         # but at once when they come back
+        monkeypatch.setattr(llm, "unavailable", lambda *a: "no")
+        server._resume(accounts.get(uid), back=True)
+        assert len(open_door) == 1
 
 
 def test_a_failed_read_of_the_likes_waits_before_trying_again(monkeypatch):
@@ -509,6 +604,7 @@ def test_an_account_without_a_youtube_channel_is_told_what_to_do(monkeypatch):
                            request=httpx.Request(method, f"{google.API}/{path}"))
         r.raise_for_status()
     monkeypatch.setattr(google, "_call", refuse)
+    monkeypatch.setattr(server, "_youtube", lambda uid=None: True)
     uid = accounts.redeem(accounts.invite("NoChannel"))
     with store.as_user(uid):
         with pytest.raises(google.NoChannel):
@@ -703,123 +799,60 @@ def test_qq_music_likes_are_matched_with_qq_names_and_kept_without_a_ranking(mon
         assert seen["prompt"].startswith("2009 | ") and "QQ Music doesn't show when a song was liked" in seen["system"]
 
 
-def test_a_netease_card_becomes_an_account_from_the_link_alone_and_google_only_keeps_a_place_in_line(monkeypatch):
-    from urllib.parse import parse_qs, urlparse
+def test_a_netease_or_qq_list_becomes_an_account_from_the_link_alone(open_door, monkeypatch):
     from fastapi.testclient import TestClient
-    from zhiyin import accounts, google, llm
-    monkeypatch.setattr(server, "AUTH", True)
-    monkeypatch.setattr(llm, "HOSTED", True)
-    monkeypatch.setattr(llm, "API_KEY", True)
-    monkeypatch.setattr(google, "client", lambda: {"id": "x", "secret": "y"})
-    monkeypatch.setattr(server, "_link_joins", {})
-    started = []
-    monkeypatch.setattr(server, "_start", lambda kind, fn: started.append((store.uid(), kind)))
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 1)
-    link = "分享歌单: https://music.163.com/playlist?id=24381616&userid=1 (来自@网易云音乐)"
-    read = cards.sign({"key": "163:24381616", "exp": time.time() + 60})   # what drawing the record hands back
+    from zhiyin import accounts, google, llm, netease
+    monkeypatch.setattr(google, "client", lambda: None)              # a server without Google takes app listeners all the same
+    monkeypatch.setattr(llm, "pool_spent", lambda days: llm.POOL_USD)    # and money being short closes no door
+    monkeypatch.setattr(server, "SEATS", 1)                          # nor do Google's places
+    con = store.db()
+    n = {k: con.execute("select coalesce(sum(n), 0) from events where name=?", (f"join_{k}",)).fetchone()[0] for k in ("163", "qq")}
+
+    def likes(link):
+        if "id=24381616" in link:
+            return {"key": "163:24381616", "owner": 1, "tracks": [], "total": 30}
+        if "encrypt_uin" in link:
+            return {"key": "qq:u:oKcPoKoP7i4soz**", "owner": 1, "tracks": [], "total": 30}
+        raise netease.Unreadable("link")
+    monkeypatch.setattr(server.library, "app_likes", likes)
+    share = "分享歌单: https://music.163.com/playlist?id=24381616&userid=1 (来自@网易云音乐)"
     c = TestClient(server.app)
     assert c.post("/api/card/follow", json={"link": "not a link"}).status_code == 422
-    assert c.post("/api/card/follow", json={"link": link}).status_code == 410        # a link nobody read takes no seat
-    stale = cards.sign({"key": "163:24381616", "exp": time.time() - 1})
-    assert c.post("/api/card/follow", json={"link": link, "token": stale}).status_code == 410
-    r = c.post("/api/card/follow", json={"link": link, "token": read})
+    r = c.post("/api/card/follow", json={"link": share})
     assert r.json()["go"] == "/" and accounts.COOKIE in r.cookies    # no Google: this browser is the way back
     uid = accounts.session_uid(r.cookies[accounts.COOKIE])
-    link = "https://music.163.com/playlist?id=24381616"                  # the list read, not the text around it
-    assert accounts.prefs(uid)["netease"] == {"link": link, "key": "163:24381616"} and accounts.prefs(uid)["joined"]
-    assert started == [(uid, "setup")]
-    assert not accounts.get(uid)["google_sub"] and not google.connected(uid)
+    assert accounts.prefs(uid)["netease"] == {"link": "https://music.163.com/playlist?id=24381616", "key": "163:24381616"}
+    assert open_door == [(uid, "setup")] and not accounts.get(uid)["google_sub"]
     with store.as_user(uid):
-        assert server._app_likes() == link and server._can_read(accounts.get(uid))
-        assert server.account_device()["url"].split("/i/")[1]      # and a link for their other devices
-    con = store.db()
-    assert con.execute("select sum(n) from events where name='join_163'").fetchone()[0] == 1
+        assert server._can_read(accounts.get(uid)) and server.account_device()["url"].split("/i/")[1]
 
-    # one account per list: another browser pasting it again is told the way back, and takes no seat
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 1)
-    r = TestClient(server.app).post("/api/card/follow", json={"link": link, "token": read}, headers={"accept-language": "zh-CN"})
-    assert r.status_code == 409 and "设置" in r.json()["detail"]
-    monkeypatch.setattr(server, "SEATS", accounts.joined())
-
-    # no seat left: Google is asked who they are, only to keep their place, and the link waits with them
-    monkeypatch.setattr(google, "exchange", lambda code, v: {"id_token": "kai", "scope": "openid email"})
-    monkeypatch.setattr(google, "claims", lambda tok: {"sub": tok, "email": f"{tok}@example.com", "name": tok.title()})
-    c = TestClient(server.app)
-    r = c.post("/api/card/follow", json={"link": link})
-    assert r.json()["go"] == "/auth/google/start?mode=join&src=163" and "zy_n" in r.cookies
-    r = c.get(r.json()["go"], follow_redirects=False)
-    assert "youtube" not in r.headers["location"]          # nothing is asked of their YouTube
-    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
-    r = c.get(f"/auth/google/callback?state={state}&code=x", follow_redirects=False)
-    assert r.headers["location"] == "/login?e=full" and accounts.by_google("kai") is None
-    assert con.execute("select src from waitlist where sub='kai'").fetchone()["src"] == link
-    con.execute("update waitlist set admitted=1 where sub='kai'")
-    con.commit()
-    r = _join(TestClient(server.app), monkeypatch, "kai", mode="login")   # let in: signing in starts from NetEase
-    uid = accounts.by_google("kai")
-    assert r.headers["location"] == "/" and accounts.prefs(uid)["netease"] == {"link": link} and started[-1] == (uid, "setup")
-
-    # with neither a seat nor Google to wait with, they hear so, and nothing is made
-    monkeypatch.setattr(google, "client", lambda: None)
-    r = TestClient(server.app).post("/api/card/follow", json={"link": link}, headers={"accept-language": "zh-CN"})
-    assert r.status_code == 403 and "满了" in r.json()["detail"]
+    # the same list from another browser is another listener: who keeps it is nobody's business here
+    other = TestClient(server.app).post("/api/card/follow", json={"link": share})
+    assert other.status_code == 200 and accounts.session_uid(other.cookies[accounts.COOKIE]) != uid
+    r = TestClient(server.app).post("/api/card/follow", json={"link": "https://i.y.qq.com/n2/m/share/profile_v2/index.html?encrypt_uin=oKcPoKoP7i4soz**"})
+    qq = accounts.session_uid(r.cookies[accounts.COOKIE])
+    assert accounts.prefs(qq)["netease"]["key"] == "qq:u:oKcPoKoP7i4soz**"
+    with store.as_user(qq):
+        assert server._me()["netease"]["app"] == "qq"
+    now = {k: con.execute("select sum(n) from events where name=?", (f"join_{k}",)).fetchone()[0] for k in ("163", "qq")}
+    assert (now["163"] - n["163"], now["qq"] - n["qq"]) == (2, 1)
 
 
-def test_a_few_accounts_a_day_from_one_address_since_each_first_setup_is_paid_for(monkeypatch):
-    from fastapi.testclient import TestClient
-    from zhiyin import accounts, llm
-    monkeypatch.setattr(server, "AUTH", True)
-    monkeypatch.setattr(llm, "HOSTED", True)
-    monkeypatch.setattr(llm, "API_KEY", True)
-    monkeypatch.setattr(server, "_link_joins", {})
-    monkeypatch.setattr(server, "_start", lambda kind, fn: None)
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 10)
-    link = "https://music.163.com/playlist?id=24381616"
-    made = [TestClient(server.app).post("/api/card/follow", json={"link": link, "token": cards.sign({"key": f"163:{n}", "exp": time.time() + 60})}).status_code
-            for n in range(server.LINK_JOINS_PER_DAY + 1)]
-    assert made == [200] * server.LINK_JOINS_PER_DAY + [429]
-    assert server._seats_state() == "open"                 # the seats are still there for anyone else
-
-
-def test_a_qq_music_card_follows_the_same_way_and_the_account_knows_its_app(monkeypatch):
-    from fastapi.testclient import TestClient
-    from zhiyin import accounts, google, llm
-    monkeypatch.setattr(server, "AUTH", True)
-    monkeypatch.setattr(llm, "HOSTED", True)
-    monkeypatch.setattr(llm, "API_KEY", True)
-    monkeypatch.setattr(google, "client", lambda: None)   # a server without Google takes app listeners all the same
-    monkeypatch.setattr(server, "_link_joins", {})
-    monkeypatch.setattr(server, "_start", lambda kind, fn: None)
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 1)
-    link = "https://i.y.qq.com/n2/m/share/profile_v2/index.html?encrypt_uin=oKcPoKoP7i4soz**"
-    c = TestClient(server.app)
-    r = c.post("/api/card/follow", json={"link": "https://y.qq.com/n/ryqq/songDetail/002q83Sd2G7Y7D"}, headers={"accept-language": "zh-CN"})
-    assert r.status_code == 422 and "一首歌" in r.json()["detail"] and "QQ 音乐" in r.json()["detail"]
-    r = c.post("/api/card/follow", json={"link": link, "token": cards.sign({"key": "qq:u:oKcPoKoP7i4soz**", "exp": time.time() + 60})})
-    assert r.json()["go"] == "/"
-    assert store.db().execute("select sum(n) from events where name='join_qq'").fetchone()[0] == 1
-    uid = accounts.session_uid(r.cookies[accounts.COOKIE])
-    assert accounts.prefs(uid)["netease"]["key"] == "qq:u:oKcPoKoP7i4soz**"
-    assert c.get("/api/state").json()["me"]["netease"]["app"] == "qq"
-
-
-def test_an_account_without_likes_yet_can_start_from_netease_but_not_change_source(monkeypatch):
-    from fastapi import HTTPException
-    from zhiyin import accounts, google, netease
-    uid = accounts.redeem(accounts.invite("Yu"))
-    started = []
-    monkeypatch.setattr(server, "_start", lambda kind, fn: started.append(kind))
-    monkeypatch.setattr(netease, "likes", lambda link: {"key": "163:9", "owner": 1, "tracks": [], "total": 30})
+def test_a_listener_adds_replaces_and_drops_a_list_next_to_youtube(open_door, monkeypatch):
+    from zhiyin import accounts, google, library, netease
+    uid, song = accounts.create(""), {"title": "t", "artists": [{"name": "x", "id": None}], "long": False}
+    monkeypatch.setattr(google, "connected", lambda u=None: True)      # reading YouTube is no reason to refuse a list
+    monkeypatch.setattr(netease, "likes", lambda link, card=False: {"key": f"163:{link[-1]}", "owner": 1, "tracks": [], "total": 30})
     with store.as_user(uid):
-        server.app_use(server.LinkReq(link="https://music.163.com/#/user/home?id=1"))
-        assert accounts.prefs(uid)["netease"] == {"link": "https://music.163.com/playlist?id=9", "key": "163:9"} and started == ["setup"]
-        monkeypatch.setattr(google, "connected", lambda u=None: True)
-        with pytest.raises(HTTPException) as e:
-            server.app_use(server.LinkReq(link="https://music.163.com/playlist?id=9"))
-        assert e.value.status_code == 409
-    monkeypatch.setattr(google, "disconnect", lambda u: None)
-    server._forget_youtube(uid)                            # unreadable for 30 days: the link goes with the likes
-    assert "netease" not in accounts.prefs(uid)
+        server.app_use(server.LinkReq(link="https://music.163.com/playlist?id=9"))
+        assert accounts.prefs(uid)["netease"] == {"link": "https://music.163.com/playlist?id=9", "key": "163:9"} and open_door == [(uid, "setup")]
+        store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "n", "source": "163", "rank": 0}, {**song, "vid": "g", "source": "google", "rank": 1}]})
+        store.write_json(store.PROFILE, {"lanes": []})
+        server.app_use(server.LinkReq(link="https://music.163.com/playlist?id=7"))     # another list takes its place
+        assert [t["vid"] for t in library.load()] == ["g"] and not store.PROFILE.exists() and len(open_door) == 2
+        store.write_json(store.LIBRARY, {"tracks": [{**song, "vid": "n", "source": "163", "rank": 0}, {**song, "vid": "g", "source": "google", "rank": 1}]})
+        server.app_drop()
+        assert [t["vid"] for t in library.load()] == ["g"] and "netease" not in accounts.prefs(uid)
 
 
 WECHAT_IOS = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 "
@@ -831,17 +864,10 @@ SAFARI = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/60
 HOME_SCREEN = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 
 
-def test_inside_wechat_or_line_signing_in_moves_to_the_phones_browser_and_keeps_the_netease_link(monkeypatch):
+def test_inside_wechat_or_line_signing_in_moves_to_the_phones_browser(open_door):
     import json
     import re
-    from urllib.parse import parse_qs, unquote, urlparse
     from fastapi.testclient import TestClient
-    from zhiyin import accounts, google, llm
-    monkeypatch.setattr(server, "AUTH", True)
-    monkeypatch.setattr(llm, "HOSTED", True)
-    monkeypatch.setattr(llm, "API_KEY", True)
-    monkeypatch.setattr(google, "client", lambda: {"id": "x", "secret": "y"})
-    monkeypatch.setattr(server, "SEATS", accounts.joined() + 5)
     c = TestClient(server.app)
 
     def start(ua, path="/auth/google/start?mode=join"):
@@ -854,13 +880,8 @@ def test_inside_wechat_or_line_signing_in_moves_to_the_phones_browser_and_keeps_
     for ua in (SAFARI, HOME_SCREEN):                       # a real browser, and a home-screen web app, go straight on
         assert "accounts.google.com" in start(ua).headers["location"]
 
-    link = "https://music.163.com/playlist?id=24381616"
-    monkeypatch.setattr(server, "SEATS", accounts.joined())   # full: waiting for a seat goes through Google
-    assert c.post("/api/card/follow", json={"link": link}).status_code == 200
-    gate = json.loads(re.search(r"const G = (\{.*?\});", start(WECHAT_IOS, "/auth/google/start?mode=join&src=163").text).group(1))
-    assert unquote(parse_qs(urlparse(gate["url"]).query)["ne"][0]) == link   # the browser has no cookie: the link travels
-    r = start(LINE_ANDROID, "/auth/google/start?mode=join&src=163")
-    assert r.status_code == 303 and r.headers["location"].startswith("/card?ne=") and r.headers["location"].endswith("&openExternalBrowser=1")
+    r = start(LINE_ANDROID)                                # LINE opens the phone's browser when asked to
+    assert r.status_code == 303 and r.headers["location"] == "/auth/google/start?mode=join&openExternalBrowser=1"
 
 
 def test_their_own_likes_are_found_in_either_script_by_title_singer_or_both():

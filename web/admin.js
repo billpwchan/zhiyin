@@ -21,7 +21,7 @@ const STEPS = [
   { k: 'visit', t: '打开', ev: ['visit'], why: { yt_down: '连不上 YouTube' } },
   { k: 'try', t: '动手试', ev: ['card_made', 'sample_play', 'join_start'], parts: { card_made: '画出唱片', sample_play: '试听示例', join_start: '点了用 Google 加入' },
     why: { card_private: '歌单没公开', card_few: '歌单太短', card_song: '贴的是一首歌', card_link: '贴的不是歌单', card_upstream: '歌单读不出来' } },
-  { k: 'join', t: '注册', ev: ['join_ok'], why: { join_full: '名额满了', join_noscope: '没允许读 YouTube', join_cancel: '在 Google 页面取消', inapp: '在微信等应用里打开' } },
+  { k: 'join', t: '注册', ev: ['join_ok'], why: { join_full: '那时名额满了', join_noscope: '没允许读 YouTube', join_cancel: '在 Google 页面取消', inapp: '在微信等应用里打开' } },
   { k: 'ready', t: '拿到电台', ev: ['ready'], why: { thin: '喜欢太少', setup_error: '准备时出错', no_channel: '没有 YouTube 频道' } },
   { k: 'back', t: '隔天还来听', ev: null, why: {} },
 ];
@@ -87,11 +87,11 @@ const draw = (fn) => { const id = `v${later.length}`; later.push([id, fn]); retu
 
 /* ---------- overview ---------- */
 const TODO = {
-  waiting: (t) => [t.n, `人在等位，现在有 ${t.left} 个空位`, t.from === t.to ? `${md(t.from)}登记的，还不知道已经能进了` : `${md(t.from)}到 ${md(t.to)}登记的，还不知道已经能进了`, [['letters', '写信告诉他们', 1], ['told', '已经告诉了']]],
-  stuck: (t) => [t.nos.length, '个账号卡在第一次准备，系统已经不再重试', `${t.nos.map((n) => `${n} 号`).join('、')}，最早的在 ${md(t.from)}注册`, [['retry', '全部再试一次', 1], ['see:people', '看看是谁']]],
+  waiting: (t) => [t.n, '人以前登记了等位，现在不用等了', t.from === t.to ? `${md(t.from)}登记的，还不知道已经能进了` : `${md(t.from)}到 ${md(t.to)}登记的，还不知道已经能进了`, [['letters', '写信告诉他们', 1], ['told', '已经告诉了']]],
+  stuck: (t) => [t.nos.length, '个账号的第一次准备没有完成，人回来时会自动接着做', `${t.nos.map((n) => `${n} 号`).join('、')}，最早的在 ${md(t.from)}注册`, [['retry', '全部再试一次', 1], ['see:people', '看看是谁']]],
   mute: (t) => [t.n, '首歌这周放不出来，比放出来的还多', `${t.nos.map((n) => (n ? `${n} 号` : '你自己')).join('、')}遇到的，是当地没有版权，或者 YouTube 拒绝了他们的网络`, [['see:people', '看看']]],
   daily: (t) => ['', '今天的歌单还没写进 YouTube Music', t.last ? `上一次成功是 ${md(t.last)}` : '还没有成功过', [['see:run', '看看']]],
-  pool: (t) => [pct(t.spent, t.of), '的本月 Claude 预算已经用掉', `${usd(t.spent)}，上限 ${usd(t.of)}。用完之后新来的人要排队`, [['see:costs', '看看花在哪']]],
+  pool: (t) => [pct(t.spent, t.of), '的本月 Claude 预算已经用掉', `${usd(t.spent)}，上限 ${usd(t.of)}。用到九成之后，等着的回答换成便宜的模型，新电台和口味分析往后排`, [['see:costs', '看看花在哪']]],
   worker: (t) => [t.wanted, '首歌在等你的 Mac 去听', t.seen ? `Mac 上的助手 ${md(t.seen)}之后就没有来过` : 'Mac 上的助手还没有来过', [['see:run', '看看']]],
   disk: (t) => [size(t.free), '，服务器的硬盘只剩这么多', '', [['see:run', '看看']]],
 };
@@ -257,7 +257,7 @@ function run() {
   ${row('每日歌单', !dl.on ? st('没有开') : st(got?.at && got.d === D.today ? `今天的 ${got.n} 首写好了` : '今天的还没有写', got?.at ? ago(got.at) : '', !(got?.at && got.d === D.today) && new Date().getHours() >= 9) + `<div class="strip">${strip.join('')}</div>`)}
   ${row('Mac 上的助手', st(w.online ? '在线' : `${ago(w.seen)}来过`, w.wanted ? `${num(w.wanted)} 首歌等着它听` : '没有歌在等它'))}
   ${row('YouTube 配额', st(`今天用了 ${num(h.quota.used)}`, `每天 ${num(h.quota.of)}，下午 4 点清零（夏令时 3 点）`, h.quota.used > h.quota.of * .9) + meter(h.quota.used, h.quota.of))}
-  ${row('名额', st({ open: `还剩 ${h.seats.left} 个`, full: '满了，新来的人要排队', invite: '只有邀请才能进' }[h.seats.state], h.seats.of ? `一共 ${h.seats.of} 个` : '') + (h.seats.of ? meter(h.seats.of - h.seats.left, h.seats.of) : ''))}
+  ${row('加入', st(h.seats.open ? '谁都能进' : '只有邀请才能进') + (h.seats.open && h.seats.left !== null ? st(`还能再有 ${h.seats.left} 人连接 YouTube`, `Google 审核通过之前一共 ${h.seats.of} 人；连不了的人照样能用歌单或者直接挑歌开始`) + meter(h.seats.of - h.seats.left, h.seats.of) : ''))}
   ${row('喜欢写回 YouTube', st(h.outbox.waiting ? `${num(h.outbox.waiting)} 个还没写回去` : '都写回去了', `写成 ${num(h.outbox.sent)} 个${h.outbox.failed ? `，失败 ${num(h.outbox.failed)} 个` : ''}`))}
   ${row('服务器', st(`硬盘剩 ${size(h.store.free)}`, `一共 ${size(h.store.total)}，知音的数据库 ${size(h.store.db)}`, h.store.free < 3e9) + meter(h.store.total - h.store.free, h.store.total))}
   ${row('存着的', st(`${num(h.store.vectors)} 首歌的声音`, `${num(h.store.cards)} 张分享出去的唱片，被打开过 ${num(h.store.views)} 次`))}
@@ -320,9 +320,9 @@ const act = {
   async later(b) { const key = b.dataset.key, was = D.todos; D.todos = was.filter((t) => t.key !== key); render(); await api('/api/admin/do', { what: 'later', key }); toast('先放着，有变化时再提醒', ['撤销', async () => { await api('/api/admin/do', { what: 'undo_later', key }); D.todos = was; render(); }]); },
   async letters(b) {
     const { letters } = await api('/api/admin/do', { what: 'letters' }), T = {
-      'zh-Hans': ['知音有位置了', '你之前在知音登记过，当时名额满了。现在有位置了，用登记时的同一个 Google 账号登录就能直接开始：\n\nhttps://zhiyin.billpwchan.art/\n\n不想再收到知音的信，回一句就好。'],
-      'zh-Hant': ['知音有位置了', '你之前在知音登記過，當時名額滿了。現在有位置了，用登記時的同一個 Google 帳戶登入就能直接開始：\n\nhttps://zhiyin.billpwchan.art/\n\n不想再收到知音的信，回一句就好。'],
-      en: ['There is a place for you at Zhiyin', 'You signed up for Zhiyin when it was full. There is room now: sign in with the same Google account and you can start right away.\n\nhttps://zhiyin.billpwchan.art/\n\nIf you would rather not hear from Zhiyin again, just reply and say so.'] };
+      'zh-Hans': ['知音不用等位了', '你之前在知音登记过，当时名额满了。现在不用等了，用登记时的同一个 Google 账号登录就能直接开始：\n\nhttps://zhiyin.billpwchan.art/\n\n不想再收到知音的信，回一句就好。'],
+      'zh-Hant': ['知音不用等位了', '你之前在知音登記過，當時名額滿了。現在不用等了，用登記時的同一個 Google 帳戶登入就能直接開始：\n\nhttps://zhiyin.billpwchan.art/\n\n不想再收到知音的信，回一句就好。'],
+      en: ['Zhiyin is open to everyone now', 'You signed up for Zhiyin when it was full. There is no waiting any more: sign in with the same Google account and you can start right away.\n\nhttps://zhiyin.billpwchan.art/\n\nIf you would rather not hear from Zhiyin again, just reply and say so.'] };
     if (!letters.length) return toast('没有人留下邮箱');
     const NAME = { 'zh-Hans': '简体', 'zh-Hant': '繁體', en: 'English' }, box = b.parentElement;
     b.outerHTML = letters.map((l) => { const [t, m] = T[l.lang]; return `<a class="btn mail" target="_blank" href="mailto:?bcc=${l.to.map(encodeURIComponent).join(',')}&subject=${encodeURIComponent(t)}&body=${encodeURIComponent(m)}">${letters.length > 1 ? `${NAME[l.lang]} ${l.to.length} 人` : `打开草稿，${l.to.length} 人`}</a>`; }).join(' ');

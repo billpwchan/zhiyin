@@ -4,7 +4,7 @@ There are two setups. Start with the first; move to the second when a friend wan
 
 | | On your Mac | On a server, for you and a few friends |
 |---|---|---|
-| Listeners | you | you, whoever you invite, and as many others as you open seats for |
+| Listeners | you | you, whoever you invite, and anybody else once you open the door |
 | Likes come from | `zhiyin sync` with YouTube Music headers | each listener's Google sign-in |
 | Likes you make in Zhiyin | stay in Zhiyin | can be written back to YouTube Music, once each listener allows it |
 | Audio model | runs locally | runs on a Mac worker; the server only asks |
@@ -26,7 +26,7 @@ own users.
 |---|---|
 | you, on your Mac | your `claude` login there, a subscription or an API key |
 | you, on your server | your API key if the server has one; otherwise your subscription (a token on the server, or the Mac worker) |
-| anyone you invite, or who joins on an open seat | your API key on the server, billed to you per use |
+| anyone you invite, or who joins by themselves | your API key on the server, billed to you per use |
 
 The server holds to this. Your subscription only ever runs your own calls, and inviting someone stays closed until
 the server has an API key. With a key on the server, your own calls run on it too, so your subscription stays free
@@ -44,18 +44,18 @@ A new edition comes once a week, at 05:00 seven days after
 the last one; only the stations a listener played from are rebuilt, and those builds go through the Batch API at half
 price. A listener who hasn't opened Zhiyin for two weeks gets no new edition until they come back. A first setup for a library of about 800 likes costs about $2.
 
-Three limits keep the key's bill where you set it:
+The key's bill stays where you set it, and listeners never hear about it:
 
-- the key's monthly budget (`ZHIYIN_KEY_MONTHLY_USD`, default 100), counted over the last 30 days;
+- the key's monthly budget (`ZHIYIN_KEY_MONTHLY_USD`, default 100), counted over the last 30 days, is never passed;
 - scheduled rebuilds may run at no more than twice the even daily pace of that budget;
-- each listener's own day (`ZHIYIN_LISTENER_DAILY_USD`, default 0.5); past that, their asks and rebuilds wait for
-  the next day;
+- each listener's own day (`ZHIYIN_LISTENER_DAILY_USD`, default 0.5). Past it, or once the budget is down to its last
+  tenth, whatever somebody is waiting for runs on Haiku for about a fifth of a cent, and what nobody waits for waits;
 - each listener's first setup (`ZHIYIN_LISTENER_FIRST_RUN_USD`, default 4 per 800 liked songs, at most
-  `ZHIYIN_LISTENER_FIRST_RUN_MAX_USD`, default 20, over 30 days), counted apart from their day so that joining never
-  stops halfway. When what is left of the month's budget can't pay for one more first
-  setup, new people go on the waitlist even if seats are free.
+  `ZHIYIN_LISTENER_FIRST_RUN_MAX_USD`, default 20, over 30 days), counted apart from their day. One that uses it up goes
+  on from the listener's day.
 
-So open seats to match the budget: a newcomer costs about $2 to set up, then cents a day while they listen.
+Listening, searching, liking and today's list need no Claude at all, so they work however little is left. A newcomer
+costs about $2 to set up from a big library and nothing from a few songs, then cents a day while they listen.
 
 `zhiyin users` and the 朋友 panel show what each listener used over the last seven days, priced as on an API key.
 
@@ -114,17 +114,17 @@ Secrets live in `/opt/zhiyin/secrets/zhiyin.env` on the server, never in the rep
 | `ANTHROPIC_API_KEY_FALLBACK` | optional: a second key, spent only while the first is refused: out of credit, past its spending limit or revoked. The first is tried again every ten minutes (`deploy/claude-token.sh --fallback-key`) |
 | `ZHIYIN_KEY_MONTHLY_USD` | the API key's budget over 30 days (default 100) |
 | `ZHIYIN_LISTENER_DAILY_USD` | what each listener may spend on the API key per day (default 0.5) |
-| `ZHIYIN_CARD_DAILY_USD` | what naming records made from NetEase or QQ Music links without signing in may spend on the API key per day, all visitors together (default 2; about a fifth of a cent each) |
+| `ZHIYIN_CARD_DAILY_USD` | what naming records made from NetEase or QQ Music links without signing in may spend on the API key per day, all visitors together (default 8; about a fifth of a cent each) |
 | `ZHIYIN_KEY_OPUS`, `ZHIYIN_KEY_SONNET` | the model listeners get where you get Opus or Sonnet (defaults `sonnet`, `sonnet`) |
-| `ZHIYIN_SEATS` | how many people may join without an invite, with Google or a NetEase or QQ Music link (default 0: invites only) |
-| `ZHIYIN_GOOGLE_VERIFIED` | `1` once Google has verified the app; drops the "unverified app" note from the join sheet |
+| `ZHIYIN_SEATS` | 0 (the default): invites only. Any other number opens the door to everybody, and says how many of them may connect YouTube while Google hasn't verified your app (Google stops at 100, counts everyone who ever did, and never gives a place back) |
+| `ZHIYIN_GOOGLE_VERIFIED` | `1` once Google has verified the app: no limit on connecting YouTube, and no "unverified app" note |
 | `ZHIYIN_HEAVY`, `ZHIYIN_GATHER` | how many first setups, and how many candidate gatherings, run at once (default 2 each) |
 | `ZHIYIN_OWNER_DAILY_USD` | a ceiling on your own calls per day, priced as on an API key (default 30); a full edition measured $8.50 for eight stations when Claude read every station's whole pool three times; it now reads it once, about $2.80 less |
 | `ZHIYIN_WORKER_TOKEN` | shared with the worker; `deploy/worker-setup.sh` creates both ends |
 | `ZHIYIN_LLM_CONCURRENCY` | parallel `claude -p` calls (the image sets 2) |
 | `TZ` | the time zone the morning edition (05:00) follows, e.g. `Asia/Taipei`; the image defaults to UTC |
 | `ZHIYIN_YT_REGION` | YouTube region code for what is available, e.g. `TW`; empty lets YouTube go by the server's IP |
-| `ZHIYIN_YT_LANGUAGE` | the YouTube Music language song titles and artist names are read in (default `en`). It is one setting for the whole server; `zh_TW` reads them the way YouTube Music shows them in Taiwan. Each listener picks the app's own language in Settings |
+| `ZHIYIN_YT_LANGUAGE` | the YouTube Music language song titles and artist names are read in (default `en`). `zh_TW` reads them the way YouTube Music shows them in Taiwan; a listener who reads in English gets English. Each listener picks the app's own language in Settings |
 
 ### 2. Let Claude in
 
@@ -182,23 +182,20 @@ A friend opens the link and connects Google. Their first edition takes about ten
 ready. Invites need an API key on the server (step 2). Once a listener has connected Google, links no longer sign
 them in: on another device they sign in with the same Google account, so a forwarded link opens nothing.
 
-To let people in without inviting each one, set `ZHIYIN_SEATS` (say `20`) and restart. Anyone who opens the
-site without signing in hears a sample listener's stations (the files in `demo/`), read-only, in their browser's
-language; a reader of simplified Chinese lands on the box for a NetEase or QQ Music link instead. Liking, asking or
-opening Settings there first asks which app they listen on. YouTube Music is "Continue with Google", which makes an
-account, connects YouTube Music read-only and starts their setup in one step. NetEase and QQ Music are a pasted link:
-it draws their record at once, and "Start from this playlist" under it makes an account from that link alone, with no
-Google, signed in in that browser (Settings makes a link for their other devices). A few such accounts a day are made
-from one address (`LINK_JOINS_PER_DAY` in `server.py`), since each first setup is paid from your key. Joining needs an
-API key on the server. When the seats are taken, people who try go on a waitlist with Google instead, a NetEase or QQ
-link waiting with them:
+To let people in without inviting each one, set `ZHIYIN_SEATS` (`90` is a good number) and restart. Anyone who opens the
+site then finds three ways to begin, and can hear a sample listener's day (the files in `demo/`) before choosing:
 
-```sh
-docker exec zhiyin zhiyin waitlist                          # who is waiting
-docker exec zhiyin zhiyin waitlist --admit ann@example.com  # lets Ann in on her next "Continue with Google"
-```
+- a NetEase or QQ Music link: an account from that playlist alone, with today's list playing seconds later;
+- YouTube Music, with "Continue with Google", read-only;
+- a few songs they pick: the first heart makes the account, and today's list grows out of it. Twenty liked songs are
+  enough for stations of their own.
 
-Raising `ZHIYIN_SEATS` lets the next people in on their own. A seat is a joined account, so deleting one frees it.
+There is no waitlist. While Google hasn't verified your app it lets a hundred people connect YouTube, ever. `ZHIYIN_SEATS`
+stops short of that; from then on the YouTube way is left out for newcomers and the other two stay. Signing in with
+Google, which asks only who they are, has no such limit. An account without Google is signed in in that browser; Settings
+makes a link for their other devices, or ties it to a Google account. Joining needs an API key on the server. What one
+address may do in a day is held (`STARTS_PER_DAY`, `LINK_JOINS_PER_DAY`, `ASKS_PER_DAY` in `server.py`), far past what a
+person does, to stop a script.
 
 First runs take a few minutes each and run two at a time (`ZHIYIN_HEAVY`); people further back are told their place
 and roughly when theirs starts. To see how people find the site and how far they get, add `?ref=<name>` to the link
@@ -211,8 +208,8 @@ docker exec zhiyin zhiyin stats --days 7   # per source: visits, first listens, 
 Only counts per day are kept, never who. A visitor's source sits in a cookie for 30 days so a later join still
 counts for the link that brought them, and a shared card's link carries `?ref=card`.
 
-A second YouTube Music account of your own is one more listener: invite it like a friend, or let it join on an
-open seat. It has its own sign-in, likes, stations and feedback, and its calls run on the API key like any other
+A second YouTube Music account of your own is one more listener: invite it like a friend, or let it join
+by itself. It has its own sign-in, likes, stations and feedback, and its calls run on the API key like any other
 listener's.
 
 ### 5. Start the audio worker

@@ -18,8 +18,9 @@ from . import store
 API = "https://music.163.com"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                          "Chrome/130.0 Safari/537.36", "Referer": "https://music.163.com/"}
-MAX_SONGS = 3000        # the newest; a record of more is no different to look at, and each 500 is one more request
-MIN_SONGS = 20
+MAX_SONGS = 10_000      # the newest
+CARD_SONGS = 3000       # a record of more is no different to look at, and each 500 is one more request
+MIN_SONGS = 20          # fewer than this, and a longer list of their own says more about them (any number is read)
 BATCH = 500
 HOSTS = ("music.163.com", "y.music.163.com", "163cn.tv")
 # every visitor's import goes out from the server's one address: a few at a time, so NetEase never sees a flood
@@ -129,8 +130,8 @@ def _read(c: httpx.Client, pid: int) -> tuple[dict, list[dict]]:
         raise Unreadable("upstream")
     refs = [x for x in d["playlist"].get("trackIds") or [] if x.get("id")]
     refs.sort(key=lambda x: -(x.get("at") or 0))
-    if len(refs) < MIN_SONGS:
-        raise Unreadable("few", len(refs))
+    if not refs:
+        raise Unreadable("few")
     return d["playlist"], refs
 
 
@@ -155,41 +156,45 @@ def _date(ms) -> str | None:
     return datetime.fromtimestamp(ms / 1000, BEIJING).strftime("%Y-%m-%d") if ms and ms > 0 else None
 
 
-def likes(text: str, fallback: bool = False) -> dict:
+def likes(text: str, card: bool = False) -> dict:
     """{"key": a playlist id, "tracks": newest first, in the library's shape, "total": songs in the playlist}.
-    With `fallback` (a card), liked songs that are hidden or too few give way to their own longest public playlist,
-    named in "via"."""
+    For a card, no more than it can show; and liked songs that are hidden or few give way to their own longest public
+    playlist, named in "via"."""
     if not _gate.acquire(timeout=30):
         raise Unreadable("upstream")
     via = None
     try:
         with _client() as c:
             kind, n, who = target(text, c)
-            pid = None
+            pid = got = short = None
             try:
                 pid = liked_playlist(c, n) if kind == "user" else n
-                pl, refs = _read(c, pid)
+                got = _read(c, pid)
+                if len(got[1]) < MIN_SONGS:
+                    short = Unreadable("few", len(got[1]))
             except Unreadable as e:
-                # their own liked songs give way, a list they picked doesn't. A hidden liked list is missing from their
-                # page, so it can't be told apart; NetEase won't share any other hidden list, so a hidden one is it
-                mine = n if kind == "user" else who
-                if (not fallback or not mine or e.why not in ("private", "few")
-                        or (e.why == "few" and kind != "user" and pid != _liked_or_none(c, mine))):
-                    raise
+                short = e
+            # their own liked songs give way, a list they picked doesn't. A hidden liked list is missing from their
+            # page, so it can't be told apart; NetEase won't share any other hidden list, so a hidden one is it
+            mine = n if kind == "user" else who
+            if (card and short and mine and short.why in ("private", "few")
+                    and (short.why == "private" or kind == "user" or pid == _liked_or_none(c, mine))):
                 alt = biggest_own(c, mine)
-                if not alt or alt["id"] == pid:
-                    raise
-                try:
-                    pl, refs = _read(c, alt["id"])
-                except Unreadable:
-                    raise e from None   # say what went wrong with the list they pasted, not one they never saw
-                pid, via = alt["id"], {"why": e.why, "name": alt.get("name") or ""}
-                kind, n = "user", mine
+                if alt and alt["id"] != pid:
+                    try:
+                        got = _read(c, alt["id"])
+                        pid, via = alt["id"], {"why": short.why, "name": alt.get("name") or ""}
+                        kind, n = "user", mine
+                    except Unreadable:
+                        pass   # say what went wrong with the list they pasted, not one they never saw
+            if not got:
+                raise short
+            pl, refs = got
             owner = (pl.get("creator") or {}).get("userId") or (n if kind == "user" else None)
             # whose page the rest of their lists are on: theirs, or whoever's liked songs they chose to go by
             user = n if kind == "user" else owner if pl.get("specialType") == 5 else None
             total = len(refs)
-            refs = refs[:MAX_SONGS]
+            refs = refs[:CARD_SONGS if card else MAX_SONGS]
             info = _songs(c, [x["id"] for x in refs])
     finally:
         _gate.release()
@@ -206,8 +211,8 @@ def likes(text: str, fallback: bool = False) -> dict:
                        "liked_est": _date(x.get("at")), "source": "163", "long": False,
                        "pic": al.get("picUrl") or "", "year": int(pub[:4]) if pub else 0, "pop": s.get("pop"),
                        "ne": s["id"], "ne_ar": [a["id"] for a in s.get("ar") or [] if a.get("id")]})
-    if len(tracks) < MIN_SONGS:
-        raise Unreadable("few", len(tracks))
+    if not tracks:
+        raise Unreadable("few")
     return {"key": f"163:{pid}", "owner": owner, "user": user, "tracks": tracks, "total": total, "via": via}
 
 

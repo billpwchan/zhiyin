@@ -28,14 +28,12 @@ VS_KEEP = ("label", "roast", "pop", "n", "since", "lang")
 W, H = 1080, 1440
 MAX_BYTES = 1_500_000
 TOKEN_S = 86400
-FOLLOW_S = 7 * 86400   # as long as a record is kept in the browser that drew it
-NAMES_A_DAY = 3      # names for one playlist per day: the first and two more tries
-MAKES = (12, 600)    # imports from one address per ten minutes
-SHARES_A_DAY = 20    # links one account or address makes in a day
+NAMES_A_DAY = 20     # new names for one playlist per day
+MAKES = (200, 600)   # cards from one address per ten minutes: a whole school may share one
+SHARES_A_DAY = 500   # links one account or address makes in a day
 NAME_LINES = 600
 MIN_POP = 20       # songs with a popularity before 大众度 means anything
 
-_recent: dict[str, list[float]] = {}
 
 VERDICT_SCHEMA = {"type": "object", "properties": {"label": {"type": "string"}, "roast": {"type": "string"}},
                   "required": ["label", "roast"]}
@@ -80,19 +78,6 @@ def unsign(token: str) -> dict | None:
     except ValueError:
         return None
     return d if d.get("exp", 0) > time.time() else None
-
-
-def may_make(ip: str) -> bool:
-    n, span = MAKES
-    now = time.time()
-    seen = _recent[ip] = [t for t in _recent.get(ip, []) if now - t < span]
-    if len(seen) >= n:
-        return False
-    seen.append(now)
-    if len(_recent) > 5000:   # forget addresses gone quiet
-        for k in [k for k, v in _recent.items() if not v or now - v[-1] > span]:
-            _recent.pop(k, None)
-    return True
 
 
 def popularity(tracks: list[dict]) -> int | None:
@@ -177,8 +162,7 @@ def _verdict(tracks: list[dict], total: int, key: str, lang: str, again: bool, a
         return *kept, i18n.tr("今天换了好几次了，明天再换", lang) if again else None
     with store.as_user(store.CARDS):
         if llm.unavailable():
-            cap = llm.spent(store.CARDS, days=1) >= llm.CARD_DAILY_USD
-            return *kept, i18n.tr("今天起名字的额度用完了，明天再来起名" if cap else "现在起不了名字，唱片先画好了", lang)
+            return *kept, i18n.tr("现在起不了名字，唱片先画好了", lang)
         try:
             label, roast = verdict(tracks, total, lang, app=app)
         except llm.LLMError:
@@ -191,7 +175,7 @@ def _verdict(tracks: list[dict], total: int, key: str, lang: str, again: bool, a
 
 
 def make(link: str, lang: str, again: bool = False) -> dict:
-    got = library.app_likes(link, fallback=True)
+    got = library.app_likes(link, card=True)
     tracks = got["tracks"]
     app = got["key"].split(":", 1)[0]
     label, roast, why = _verdict(tracks, got["total"], got["key"], lang, again, app)
@@ -200,13 +184,11 @@ def make(link: str, lang: str, again: bool = False) -> dict:
     if pop is not None:
         rec["facts"].insert(0, {"key": "pop", "lead": f"{pop}%",
                                 "text": i18n.tr("大众度：你喜欢的歌在网易云的平均热度是 {p}，热歌榜是 100。", lang, p=pop), "vids": []})
-    rec.update(label=label, roast=roast, pop=pop, n=got["total"], source=app, why=why, via=got.get("via"),
+    rec.update(list=library.app_link(got["key"]), label=label, roast=roast, pop=pop, n=got["total"], source=app, why=why, via=got.get("via"),
                pics={t["vid"]: t["pic"] for t in tracks if t["pic"]})
     since = 0 if rec["dates"] == "released" else int(rec["span"][0])   # 0: no year their likes start from
     rec["token"] = sign({"label": label or "", "roast": roast or "", "pop": pop, "n": got["total"], "since": since,
                          "lang": lang, "exp": time.time() + TOKEN_S, "nonce": secrets.token_hex(8)})
-    # weekly stations start from a list that was read and had enough songs, never from a link nobody read
-    rec["follow"] = sign({"key": got["key"], "exp": time.time() + FOLLOW_S})
     return rec
 
 

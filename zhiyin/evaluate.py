@@ -140,7 +140,7 @@ def owner_accounts() -> list[str]:
 
 def screen_build(windows: int = 4, size: int = 60, min_train: int = 200, log=print) -> None:
     from . import edition, rank
-    ytm.MIN_GAP = max(ytm.MIN_GAP, 1.0)   # a second process beside the live server: gentler on YouTube
+    ytm.RATE = min(ytm.RATE, 1)   # a second process beside the live server: gentler on YouTube
     prof = store.read_json(store.PROFILE)
     tracks = library.load()
     tags = store.read_json(store.TAGS) or {}

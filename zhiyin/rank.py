@@ -47,14 +47,14 @@ Rules:
   spirit; -1 otherwise. The page offers it to the listener to hear side by side, so pick it honestly.
 - fit: 0-1, your honest confidence this listener will want this in this lane right now. Be strict: 0.9 only for
   songs you are sure of, 0.7 for good bets; below 0.6 means do not return it.
-Return at most 12 picks ordered best first; return fewer rather than pad the list."""
+Return at most @MOST@ picks ordered best first; return fewer rather than pad the list."""
 
 MIN_FIT = 0.7
 
 
-def system() -> str:
+def system(most: int = 12) -> str:
     w = i18n.WRITE[i18n.of()]
-    return (SYSTEM.replace("@LANG@", w["lang"]).replace("@TITLES@", w["titles"]).replace("@REASON@", w["reason"])
+    return (SYSTEM.replace("@MOST@", str(most)).replace("@LANG@", w["lang"]).replace("@TITLES@", w["titles"]).replace("@REASON@", w["reason"])
             .replace("@CLICHE@", w["cliche"]))
 
 
@@ -82,7 +82,7 @@ def _fmt(i, c):
 
 
 def pick(lane: dict, shortlist: list[dict], seeds: list[dict], negatives: list[str], model: str = "opus",
-         story: list[str] = (), went: list[str] = ()) -> list[dict]:
+         story: list[str] = (), went: list[str] = (), most: int = 12) -> list[dict]:
     order = list(range(len(shortlist)))
     random.shuffle(order)  # LLM rankers favour early items; shuffle so code-score order doesn't leak in
     lines = [_fmt(i, shortlist[i]) for i in order]
@@ -98,7 +98,7 @@ def pick(lane: dict, shortlist: list[dict], seeds: list[dict], negatives: list[s
         + ("\n\nRECENTLY REJECTED BY THEM (avoid similar):\n" + "\n".join(negatives[:15]) if negatives else "")
         + "\n\nSHORTLIST:\n" + "\n".join(lines)
     )
-    res = llm.call(prompt, system(), PICK_SCHEMA, model=model, timeout=600)
+    res = llm.call(prompt, system(most), PICK_SCHEMA, model=model, timeout=600)
     out, seen_artists = [], set()
     their_keys = {song_key(s["title"]) for s in seeds}
     for p in res["picks"]:

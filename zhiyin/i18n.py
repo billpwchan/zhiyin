@@ -531,6 +531,16 @@ def fill(log=print, lang: str | None = None) -> dict:
 
 # ---------- messages ----------
 EN = {
+    "有你喜欢的，也有你没听过、多半会喜欢的。贴一份网易云或 QQ 音乐的歌单，连上 YouTube Music，或者挑几首歌，就能开始。": "Songs you like, and ones you haven't heard but probably will. Start from your YouTube Music likes, a NetEase or QQ Music playlist, or a few songs you pick.",
+    "知音：每天一张歌单，从你喜欢过的歌里来": "Zhiyin: a playlist every day, from songs you like",
+    "今天的 Claude 预算用完了": "Today's Claude budget is spent",
+    "今天起不了更多名字了": "No more names today",
+    "没有找到能放的歌，换个说法再试": "Nothing playable turned up. Try other words",
+    "现在有点忙，过一会儿再试": "It's busy right now. Try again in a while",
+    "理好了 {n} 个上传视频的歌名": ("Tidied the title of {n} uploaded video", "Tidied the titles of {n} uploaded videos"),
+    "这个月的 Claude 预算用完了": "This month's Claude budget is spent",
+    "这份歌单里没有读得到的歌，换一份再试": "No songs in this playlist can be read. Try another",
+    "这位听众今天的 Claude 预算用完了": "This listener's Claude budget for today is spent",
     # progress lines printed by the command line and the server log
     "{n} 首交给 Mac 试听": ("{n} song handed to the Mac to hear", "{n} songs handed to the Mac to hear"),
     "试听 {n} 首新歌": ("Hearing {n} new song", "Hearing {n} new songs"),
@@ -571,14 +581,7 @@ EN = {
     "要的是主页链接：在网易云点「我的」，点头像进主页，右上角「···」点分享，复制链接贴过来": "This needs your profile link: in NetEase, tap 我的 (Me), tap your picture to open your profile, then “···” at the top right and Share, and copy the link",
     "要的是主页链接：在 QQ 音乐点头像进主页，右上角「···」点分享，复制链接贴过来": "This needs your profile link: in QQ Music, tap your picture to open your profile, then “···” at the top right and Share, and copy the link",
     "在 YouTube Music 上找 {n} 首歌": ("Finding {n} song on YouTube Music", "Finding {n} songs on YouTube Music"),
-    "这个账号已经在用别的喜欢了": "This account already gets its likes from somewhere else",
     "现在只能通过朋友的邀请加入": "Right now you can only join through a friend's invite",
-    "名额暂时满了，过几天再来": "Every place is taken for now. Come back in a few days",
-    "今天从这里加入的有点多，明天再来": "A lot of people have joined from here today. Come back tomorrow",
-    "这张唱片过期了，重新读一次歌单": "This record has expired. Read the playlist again",
-    "这份歌单已经开过知音了，用 Google 登录就能回去": "This playlist already has its Zhiyin. Sign in with Google to get back to it",
-    "这份歌单已经开过知音了：在当初开的浏览器里打开就能回去，那边的设置里能生成在这台设备上登录的链接":
-        "This playlist already has its Zhiyin. Open it in the browser where you started; Settings there makes a link to sign in on this device",
     "了解你的口味": "Learning your taste",
     "挑第一期电台": "Picking the first stations",
     "需要重新登录": "Please sign in again",
@@ -586,7 +589,7 @@ EN = {
     "明天 {hm}": "tomorrow {hm}",
     "Google 登录还没配置": "Google sign-in isn't set up yet",
     "先在设置里连接 YouTube Music": "Connect YouTube Music in Settings first",
-    "今天写入 YouTube 的额度用完了，{at} 后再存": "Today's YouTube write quota is used up. Save again after {at}",
+    "YouTube 今天不收新歌单了，{at} 后再存": "YouTube takes no more new playlists today. Save again after {at}",
     "YouTube Music 的连接失效了，在设置里重新连接": "Lost the connection to YouTube Music. Reconnect in Settings",
     "YouTube 拒绝了请求：{e}": "YouTube refused the request: {e}",
     "现在不需要重新准备": "Nothing to set up again right now",
@@ -606,9 +609,6 @@ EN = {
     "Mac 不在线（睡着或关机了）": "The Mac is offline (asleep or shut down)",
     "Claude API key 用不了了（余额用完或被停用）：充值，或换一个 key": "The Claude API key was refused (out of credit or disabled): top it up, or use another key",
     "主人的 Claude API 暂时用不了，主人充值或换 key 后就能接着用": "The owner's Claude API can't be used right now. It works again once they top it up or change the key",
-    "今天大家共用的 Claude 额度到了上限，明天再挑": "Today's shared Claude allowance is used up. New picks tomorrow",
-    "你今天的 Claude 额度用完了，明天再来": "Your Claude allowance for today is used up. Come back tomorrow",
-    "这个月大家共用的 Claude 额度用完了，过几天会恢复": "This month's shared Claude allowance is used up. It comes back in a few days",
     "先在设置里打开「同步喜欢」，知音才能往 YouTube 写歌单": "Turn on “Sync likes” in Settings first, so Zhiyin can write playlists to YouTube",
     "今天的 Claude 额度（${cap}）用完了，明天再来": "Today's Claude allowance (${cap}) is used up. Come back tomorrow",
     "Mac 中途离线了": "The Mac went offline midway",
@@ -617,11 +617,8 @@ EN = {
     "知音": "Zhiyin",
     "朋友": "Friend",
     "排队中：另一位听众的电台正在准备": "Waiting: another listener's stations are being set up",
-    "第一次准备用完了它的 Claude 额度；额度按 30 天计算，过些天再试":
-        "Your first setup used up its Claude allowance, which counts over 30 days; try again in a few days",
     "排队中：前面还有 {n} 位，大约 {m} 分钟后开始": ("Waiting: 1 listener ahead of you, starting in about {m} min",
                                            "Waiting: {n} listeners ahead of you, starting in about {m} min"),
-    "知音：把你在 YouTube Music 点过的喜欢，画成一张唱片": "Zhiyin: every song you've liked on YouTube Music, drawn as a record",
     "用 Google 登录，把你的喜欢画成一张唱片，给你的口味起个名字；之后每周为你挑几组没听过的歌。":
         "Sign in with Google to draw your likes as a record and get a name for your taste, then new songs every week "
         "you haven't heard.",
@@ -653,14 +650,10 @@ EN = {
     "这份「我喜欢的音乐」只有你自己看得到。在网易云点左上角 ≡ →「设置」→「消息和隐私」→「个人主页隐私设置」，把「我喜欢的音乐」改成公开，再贴一次；或者贴一份公开歌单的链接": "Only you can see this “My Liked Music”. In NetEase, tap ≡ at the top left → Settings → Messages and privacy → Profile privacy, make “My Liked Music” public and paste it again; or paste a link to a public playlist",
     "你的「喜欢」只有自己看得到。在 QQ 音乐点头像进主页，右上角「···」→「访问设置」，打开「喜欢」再贴一次；或者贴一份公开歌单的链接": "Only you can see your likes. In QQ Music, tap your picture to open your profile, then “···” at the top right → 访问设置 (visitor settings), turn on 喜欢 (likes) and paste again; or paste a link to a public playlist",
     "QQ 音乐那边没有回应，过一会儿再试": "QQ Music isn't answering. Try again in a little while",
-    "这份歌单只有 {n} 首，至少要 20 首才画得出来": ("This playlist has only {n} song; a record needs at least 20", "This playlist has only {n} songs; a record needs at least 20"),
     "网易云那边没有回应，过一会儿再试": "NetEase isn't answering. Try again in a little while",
-    "做得有点快，过几分钟再试": "That's a lot of records at once. Try again in a few minutes",
-    "今天起名字的额度用完了，明天再来起名": "Today's names have run out. Come back tomorrow for yours",
     "起名字的时候出了点问题，再试一次": "Something went wrong while naming it. Try again",
     "现在起不了名字，唱片先画好了": "It can't be named right now, so here's the record on its own",
     "名字还没起好，等一下再分享": "Your name isn't ready yet. Share it in a moment",
-    "今天分享得够多了，明天再来": "That's enough links for today. More tomorrow",
     "这张唱片过期了，重新做一张再分享": "This record has expired. Draw it again to share it",
     "我的知音唱片": "My Zhiyin record",
     "{n} 首喜欢，{y} 年至今，每一圈是一年。做一张你自己的。": "{n} liked songs since {y}, one ring a year. Make your own.",
@@ -674,9 +667,15 @@ EN = {
 }
 # Taiwan and Hong Kong wording the converter doesn't know.
 HANT = {
-    "知音：把你在 YouTube Music 点过的喜欢，画成一张唱片": "知音：把你在 YouTube Music 按過的喜歡，畫成一張唱片",
-    "用 Google 登录，把你的喜欢画成一张唱片，给你的口味起个名字；之后每周为你挑几组没听过的歌。":
-        "用 Google 登入，把你的喜歡畫成一張唱片，幫你的口味取個名字；之後每週為你挑幾組沒聽過的歌。",
+    "有你喜欢的，也有你没听过、多半会喜欢的。贴一份网易云或 QQ 音乐的歌单，连上 YouTube Music，或者挑几首歌，就能开始。": "有你喜歡的，也有你沒聽過、多半會喜歡的。連上 YouTube Music，貼一份網易雲或 QQ 音樂的歌單，或者挑幾首歌，就能開始。",
+    "知音：每天一张歌单，从你喜欢过的歌里来": "知音：每天一張歌單，從你喜歡過的歌裡來",
+    "今天的 Claude 预算用完了": "今天的 Claude 預算用完了",
+    "今天起不了更多名字了": "今天取不了更多名字了",
+    "没有找到能放的歌，换个说法再试": "沒有找到能放的歌，換個說法再試",
+    "现在有点忙，过一会儿再试": "現在有點忙，過一會兒再試",
+    "这个月的 Claude 预算用完了": "這個月的 Claude 預算用完了",
+    "这份歌单里没有读得到的歌，换一份再试": "這份歌單裡沒有讀得到的歌，換一份再試",
+    "这位听众今天的 Claude 预算用完了": "這位聽眾今天的 Claude 預算用完了",
     "先在服务器上配置 Claude API key：你的 Claude 订阅只能你自己用": "先在伺服器上設定 Claude API key：你的 Claude 訂閱只能你自己用",
     "YouTube Music 的连接失效了，在设置里重新连接": "YouTube Music 的連接失效了，在設定裡重新連接",
     "先在设置里连接 YouTube Music": "先在設定裡連接 YouTube Music",
@@ -690,24 +689,15 @@ HANT = {
     "这份「我喜欢的音乐」只有你自己看得到。在网易云点左上角 ≡ →「设置」→「消息和隐私」→「个人主页隐私设置」，把「我喜欢的音乐」改成公开，再贴一次；或者贴一份公开歌单的链接": "這份「我喜歡的音樂」只有你自己看得到。在網易雲點左上角 ≡ →「設定」→「消息和隱私」→「個人主頁隱私設定」，把「我喜歡的音樂」改成公開，再貼一次；或者貼一份公開歌單的連結",
     "你的「喜欢」只有自己看得到。在 QQ 音乐点头像进主页，右上角「···」→「访问设置」，打开「喜欢」再贴一次；或者贴一份公开歌单的链接": "你的「喜歡」只有自己看得到。在 QQ 音樂點頭像進主頁，右上角「···」→「訪問設置」，打開「喜歡」再貼一次；或者貼一份公開歌單的連結",
     "贴一个网易云或 QQ 音乐的歌单链接，出一张你的唱片：Claude 给你的口味起个名字，再锐评一句。": "貼一個網易雲或 QQ 音樂的歌單連結，出一張你的唱片：Claude 幫你的口味取個名字，再銳評一句。",
-    "今天起名字的额度用完了，明天再来起名": "今天取名字的額度用完了，明天再來取名",
     "起名字的时候出了点问题，再试一次": "取名字的時候出了點問題，再試一次",
     "名字还没起好，等一下再分享": "名字還沒取好，等一下再分享",
     "现在起不了名字，唱片先画好了": "現在取不了名字，唱片先畫好了",
     "{n} 首喜欢，{y} 年至今，每一圈是一年。做一张你自己的。": "{n} 首喜歡，{y} 年至今，每一圈是一年。做一張你自己的。",
     "{n} 首喜欢，每一圈是一年。做一张你自己的。": "{n} 首喜歡，每一圈是一年。做一張你自己的。",
-    "这份歌单只有 {n} 首，至少要 20 首才画得出来": "這份歌單只有 {n} 首，至少要 20 首才畫得出來",
-    "这个账号已经在用别的喜欢了": "這個帳戶已經在用別的喜歡了",
     "要的是主页链接：在网易云点「我的」，点头像进主页，右上角「···」点分享，复制链接贴过来": "要的是主頁連結：在網易雲點「我的」，點頭像進主頁，右上角「···」點分享，複製連結貼過來",
     "要的是主页链接：在 QQ 音乐点头像进主页，右上角「···」点分享，复制链接贴过来": "要的是主頁連結：在 QQ 音樂點頭像進主頁，右上角「···」點分享，複製連結貼過來",
     "这是你的喜欢来自的主页，上面的歌单已经读进来了": "這是你的喜歡來自的主頁，上面的歌單已經讀進來了",
     "现在只能通过朋友的邀请加入": "現在只能透過朋友的邀請加入",
-    "名额暂时满了，过几天再来": "名額暫時滿了，過幾天再來",
-    "今天从这里加入的有点多，明天再来": "今天從這裡加入的有點多，明天再來",
-    "这张唱片过期了，重新读一次歌单": "這張唱片過期了，重新讀一次歌單",
-    "这份歌单已经开过知音了，用 Google 登录就能回去": "這份歌單已經開過知音了，用 Google 登入就能回去",
-    "这份歌单已经开过知音了：在当初开的浏览器里打开就能回去，那边的设置里能生成在这台设备上登录的链接":
-        "這份歌單已經開過知音了：在當初開的瀏覽器裡打開就能回去，那邊的設定裡能產生在這台裝置上登入的連結",
 }
 
 

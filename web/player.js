@@ -7,6 +7,7 @@ const mmss = (s) => { s = Math.max(0, Math.round(s || 0)); return `${s / 60 | 0}
 const phone = matchMedia('(max-width: 699px)'), calm = matchMedia('(prefers-reduced-motion: reduce)');
 const keep = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(`zyp:${k}`)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(`zyp:${k}`, JSON.stringify(v)); } catch { /* full or private */ } } };
 const I = {
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   play: '<svg class="f" viewBox="0 0 24 24"><path d="M7.5 4.8c0-.9 1-1.5 1.8-1l11 7.1c.7.5.7 1.6 0 2.1l-11 7.2c-.8.5-1.8-.1-1.8-1z"/></svg>',
   pause: '<svg class="f" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3"/></svg>',
   next: '<svg class="f" viewBox="0 0 24 24"><path d="M5 5.6c0-.8.9-1.3 1.6-.8l9 6.3c.6.4.6 1.3 0 1.7l-9 6.4c-.7.5-1.6 0-1.6-.8z"/><rect x="17" y="4.8" width="2.6" height="14.4" rx="1.2"/></svg>',
@@ -22,6 +23,7 @@ const I = {
   small: '<svg viewBox="0 0 24 24"><path d="M19.5 9.5H14.5V4.5M4.5 14.5h5v5M14.5 9.5l5.5-5.5M9.5 14.5 4 20"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M5.5 9l6.5 6.5L18.5 9"/></svg>',
   out: '<svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 14v4.5H5.5V7H10"/></svg>',
+  loop: '<svg viewBox="0 0 24 24"><path d="M5 11V9.500A3.500 3.500 0 0 1 8.500 6H19M16 3l3 3-3 3M19 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5M8 21l-3-3 3-3"/></svg>',
   l: '<svg viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg>', r: '<svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg>',
   no: '<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   me: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.3" r="3.8"/><path d="M4.8 20c.8-6.4 13.600-6.400 14.400 0"/></svg>',
@@ -29,11 +31,11 @@ const I = {
   talk: '<svg viewBox="0 0 24 24"><path d="M6 19.500v-2.900C1.600 12 5 4.800 12 4.800s10 13.200 0 13.200c-1.600 0-2.700-.1-3.600-.4-1 .9-1.800 1.500-2.400 1.900z"/></svg>',
 };
 const TONGUES = [['cmn', '国语'], ['yue', '粤语'], ['ko', '韩语'], ['ja', '日语'], ['en', '英语'], ['instrumental', '纯音乐']];
-const root = document.documentElement, UID = root.dataset.uid || '';
+const root = document.documentElement; let UID = root.dataset.uid || '';
 
 async function api(path, q, body) {
   const r = await fetch(`/api/${path}${q ? `?${new URLSearchParams(q)}` : ''}`, { method: body ? 'POST' : 'GET', headers: { 'x-zhiyin-uid': UID, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
-  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  if (r.status === 401) { if (UID) location.href = '/login'; throw new Error('login'); }
   if (r.status === 409 && (await r.clone().json().catch(() => ({}))).detail === 'account-changed') { location.reload(); throw new Error('account'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(typeof d.detail === 'string' ? d.detail : ''), { status: r.status });
@@ -49,8 +51,10 @@ const stock = async () => { const d = await api('home'); fill(d); keep.set('shel
 const last = () => { const k = keep.get('shelf'); if (k?.uid !== UID || k.lang !== LANG || !k.d?.songs?.length) return false; fill(k.d); return true; };
 function fill(d) {
   DB = d; M = new Map(); byKey = new Map(); mine = []; hidden = new Set(d.no); likes = new Map(); kinds = new Map(d.today); stock.at = Date.now();
+  const lent = d.me?.sample; if (lent) kinds = new Map();   // the sample's songs are nobody's likes to the person looking
   for (const s0 of d.songs) {
     const s = { ...s0 };      // what is kept stays as it was read
+    if (lent) { s.k = 'new'; delete s.at; delete s.why; }
     if (s.z) { const b = atob(s.z), x = new Int8Array(b.length); let n = 0; for (let i = 0; i < b.length; i++) { x[i] = b.charCodeAt(i); n += x[i] * x[i]; } s.z = x; s.zn = Math.sqrt(n) || 1; }
     s.l ||= []; M.set(s.v, s);
     if (!liked(s)) continue;
@@ -139,12 +143,13 @@ const seeded = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4
 const songsToday = () => DB.today.map(([v]) => M.get(v)).filter(Boolean);
 
 function today(all) {
+  if (guest() && !all) return door();
   const songs = songsToday(), d0 = day(DB.date), y = d0.getFullYear(), fresh = songs.filter((s) => kinds.get(s.v) === 'new').length;
   const head = `<div class="top"><h1>${when({ month: 'long', day: 'numeric' }).format(d0)}<span>${when({ weekday: 'long' }).format(d0)}</span></h1><button class="acct" data-acct aria-label="${t('账号')}">${I.me}</button></div>
-    <p class="sub">${t('{n} 首，{span}，{k} 首新的', { n: songs.length, span: span(songs.reduce((n, s) => n + (s.d || 230), 0)), k: fresh })}</p>
-    <div class="acts">${btn('data-play', t('播放'))}${DB.pid ? `<a class="btn" href="https://music.youtube.com/playlist?list=${DB.pid}" target="_blank" rel="noopener">${I.out}${t('在 YouTube Music 里听')}</a>` : ''}</div>`;
-  if (!songs.length) return { html: `<h1>${t('今天的歌单还没排好')}</h1><p class="sub">${t('每天早上排好一张。曲库读完之后，第一张马上就来。')}</p><div class="acts"><a class="btn pri" href="/">${t('看看进度')}</a></div>` };
-  if (all) return { html: head + rows(songs, { wide: 1, tags: 1, from: 'station' }) };
+    ${guest() ? '' : stateLine()}${songs.length ? `<p class="sub">${guest() ? t('示例听众的今天') : t('{n} 首，{span}，{k} 首新的', { n: songs.length, span: span(songs.reduce((n, s) => n + (s.d || 230), 0)), k: fresh })}</p>
+    <div class="acts">${btn('data-play', t('播放'))}${DB.pid ? `<a class="btn" href="https://music.youtube.com/playlist?list=${DB.pid}" target="_blank" rel="noopener">${I.out}${t('在 YouTube Music 里听')}</a>` : ytm()}</div>` : ''}`;
+  if (!songs.length) return { html: head + (busy() ? '' : `<p class="none">${t('今天的歌单没有排出来')}</p><div class="acts"><button class="btn" data-renew>${t('再试一次')}</button></div>`) };
+  if (all) return { html: head + rows(songs, { wide: 1, tags: !guest(), from: 'station' }) };
   const n = phone.matches ? 6 : innerWidth >= 1700 ? 12 : 10;
   const first = rows(songs.slice(0, n), { two: 1, tags: 1, from: 'station', all: songs, r: innerWidth >= 1700 ? 4 : 5 });
   // the like made nearest this day in each earlier year
@@ -162,6 +167,22 @@ function today(all) {
   return { html: head + first + (songs.length > n ? `<p class="rest"><a href="#/today">${t('全部 {n} 首', { n: songs.length })}</a></p>` : '')
     + strip(t('往年的这几天，你喜欢上的'), then, (s) => { const a = day(s.at); return `${a.getFullYear()}<small>${when({ month: 'long', day: 'numeric' }).format(a)}</small>`; })
     + strip(t('有一阵没听了'), quiet) + strip(t('你喜欢的歌手，今年的新歌'), released) };
+}
+
+const ytm = (n) => btn('data-ytm', t('在 YouTube Music 里听'), I.out, 0) + (n && ME().writes_back ? btn(`data-keep="${esc(n)}"`, t('存成歌单'), I.plus, 0) : '');
+// a list opened in YouTube Music, where a locked phone and a car can play it
+const listed = (n) => (page.mix ? page.mix() : page.play || lists.find(Boolean) || []).slice(0, n);
+async function toYTM() {
+  const l = listed(50); if (!l.length) return;
+  const w = window.open('', '_blank'); if (w) w.opener = null;
+  try { const { url } = await api('queue-link', null, { vids: l.map((s) => s.v) }); if (w) w.location.replace(url); else location.href = url; } catch { w?.close(); toast(t('YouTube 没有回应，再试一次')); }
+}
+
+// the same songs as a private playlist of their own, for those who let Zhiyin write to YouTube
+async function keepList(b) {
+  const l = listed(30); if (!l.length) return; b.disabled = true;
+  try { const r = await api('playlist', null, { name: b.dataset.keep, vids: l.map((s) => s.v) }); toast(t('已存成「知音 · {name}」', { name: b.dataset.keep }), [t('打开'), () => open(r.url, '_blank', 'noopener')]); } catch (x) { toast(x.message || t('YouTube 没有回应，再试一次')); }
+  b.disabled = false;
 }
 
 const L = { lang: '', sort: 'at', view: 'wall', q: '', ...keep.get('lib', {}), q: '' };
@@ -205,8 +226,13 @@ function kind(key) {
   const own = mine.filter((s) => s.l.includes(key)), waiting = [...M.values()].filter((s) => s.k === 'new' && !liked(s) && !out(s) && s.l.includes(key) && !s.n).sort((a, b) => (b.f || 0) - (a.f || 0));
   const seen = new Set(), top = waiting.filter((s) => !seen.has(s.a[0]?.[0]) && seen.add(s.a[0]?.[0])).slice(0, 14);
   page.mix = () => kindMix(own, top);
-  return { html: `<h1>${esc(l.n)}</h1><p class="sub">${esc(l.w)}</p><div class="acts">${btn('data-mix', t('播放'))}</div>`
-    + strip(t('你还没听过的'), top) + sec(t('你的 {n} 首', { n: own.length }), block(own, own.map((s, i) => card(s, i)).join(''), 'class="wall"')) };
+  const more = async () => {
+    if (top.length >= 12) return; const h = here, r = await api('near', { lane: key, skip: top.map((s) => s.v).join(',') }).catch(() => null);
+    if (!r || here !== h) return; top.push(...r.songs.map(take).filter((s) => !liked(s) && !out(s) && !top.includes(s)).slice(0, 16 - top.length));
+    $('#met').innerHTML = strip(t('你还没听过的'), top); mark();
+  };
+  return { after: () => { more(); }, html: `<h1>${esc(l.n)}</h1><p class="sub">${esc(l.w)}</p><div class="acts">${btn('data-mix', t('播放'))}${ytm(l.n)}</div>${noteHTML(l)}<div id="met">${strip(t('你还没听过的'), top)}</div>`
+    + sec(t('你的 {n} 首', { n: own.length }), block(own, own.map((s, i) => card(s, i)).join(''), 'class="wall"')) };
 }
 
 /* ---------- finding, and asking in words ---------- */
@@ -215,7 +241,7 @@ const asks = { all: [], on: null, bad: null };
 function search(q) {
   sq = q || '';
   return { html: `<label class="big">${I.find}<input id="q" value="${esc(sq)}" placeholder="${t('歌名、歌手，或者一句话')}" autocomplete="off" spellcheck="false" enterkeyhint="search"></label><div id="hits"></div>`,
-    after: () => { const i = $('#q'); if (!phone.matches) { i.focus(); i.setSelectionRange(99, 99); } hits(sq); if (!asks.read) readAsks().then(() => { if (!sq && $('#hits')) hits(''); }); } };
+    after: () => { const i = $('#q'); if (!phone.matches) { i.focus(); i.setSelectionRange(99, 99); } hits(sq); if (!asks.read && !guest()) readAsks().then(() => { if (!sq && $('#hits')) hits(''); }); } };
 }
 const readAsks = async () => { const r = await api('asks').catch(() => null); if (r) { asks.read = 1; asks.all = r.asks.map((a) => ({ ...a, songs: a.songs.map(take) })); } return r; };
 const quad = (songs) => `<span class="cv quad">${songs.slice(0, 4).map((s) => `<img referrerpolicy="no-referrer" src="${esc(src(s, 120))}" alt="" loading="lazy">`).join('')}</span>`;
@@ -225,8 +251,8 @@ async function hits(q) {
   q = q.trim(); const n = ++sN, box = $('#hits'); clearTimeout(sT);
   if (!q) { // what they asked for before, and what they came back to most
     const top = mine.filter((s) => s.n > 0).sort((a, b) => b.n - a.n).slice(0, 10); lists = [];
-    box.innerHTML = making() + (asks.all.length ? sec(t('你说过的'), `<div class="asked">${asks.all.slice(0, 6).map((a) => `<a class="askrow" href="#/asked/${a.id}">${quad(a.songs)}<span><b>${esc(a.name)}</b><small>${a.q === a.name ? count(a.songs.length) : esc(a.q)}</small></span></a>`).join('')}</div>`) : '')
-      + (top.length ? sec(t('你放得最多的'), rows(top, { two: 1, from: 'find' })) : ''); return mark();
+    box.innerHTML = making() + (asks.all.length ? sec(t('你说过的'), `<div class="asked">${asks.all.slice(0, asks.every ? 999 : 6).map((a) => `<a class="askrow" href="#/asked/${a.id}">${quad(a.songs)}<span><b>${esc(a.name)}</b><small>${a.q === a.name ? count(a.songs.length) : esc(a.q)}</small></span></a>`).join('')}</div>${asks.all.length > 6 && !asks.every ? `<p class="rest"><button data-every>${t('全部 {n} 张', { n: asks.all.length })}</button></p>` : ''}`) : '')
+      + (top.length ? sec(t('你放得最多的'), rows(top, { two: 1, from: 'find' })) : ''); if (!box.innerHTML) box.innerHTML = names(); return mark();
   }
   const f = await folded(q); if (n !== sN) return;
   const own = f ? mine.filter((s) => has(s, f)).sort((a, b) => (b.s.startsWith(f) - a.s.startsWith(f)) || (b.n || 0) - (a.n || 0)) : [];
@@ -242,7 +268,7 @@ async function hits(q) {
   sT = setTimeout(async () => { const r = await api('catalog/search', { q }).catch(() => ({ failed: 1 })); if (n === sN && $('#hits')) draw(r); }, 260);
 }
 async function ask(q) {
-  if (asks.on) return;
+  if (asks.on || !(await begin())) return;
   asks.on = q; asks.bad = null; hits(sq);
   try {
     await api('ask', null, { q });
@@ -262,7 +288,7 @@ async function asked(id) {
   if (!asks.read) await readAsks();
   const a = asks.all.find((x) => x.id === id);
   if (!a) return search('');
-  return { html: `<h1>${esc(a.name)}</h1>${a.q === a.name ? '' : `<p class="sub">${esc(a.q)}</p>`}<div class="acts">${btn('data-play', t('播放'))}</div>${rows(a.songs, { wide: 1, from: 'ask' })}` };
+  return { html: `<h1>${esc(a.name)}</h1>${a.q === a.name ? '' : `<p class="sub">${esc(a.q)}</p>`}<div class="acts">${btn('data-play', t('播放'))}${ytm(a.name)}</div>${rows(a.songs, { wide: 1, from: 'ask' })}` };
 }
 
 async function artistPage(id) {
@@ -275,10 +301,10 @@ async function artistPage(id) {
   const all = a.songs.map(take), own = mine.filter((s) => s.a.some((x) => x[1] === id || x[0] === a.name)).sort((x, y) => (y.n || 0) - (x.n || 0) || (y.at || '').localeCompare(x.at || ''));
   const ours = new Set(own.map((s) => s.v)), rest = all.filter((s) => !ours.has(s.v));
   const rel = (k, h) => { const r = a.releases.filter((x) => (x.kind === 'albums') === (k === 'albums')); return r.length ? sec(h, `<div class="shelf">${r.map((x) => `<a class="card" href="#/album/${x.id}"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(x.thumb, 400)}" alt="" loading="lazy"></span><div class="t">${esc(x.title)}</div><div class="a num">${esc(x.year || '')}</div></a>`).join('')}</div>`, arrows()) : ''; };
-  page.play = [...own, ...rest];
+  page.play = [...own, ...rest]; page.rest = rest;
   return { html: `<div class="hero who"><span class="cv"><img referrerpolicy="no-referrer" src="${pic(a.thumb, 600)}" alt=""></span><div><h1>${esc(a.name)}</h1><p class="sub">${own.length ? t('你喜欢 {n} 首', { n: own.length }) : t('你还没有喜欢过')}</p><div class="acts">${btn('data-play', t('播放'))}</div></div></div>`
     + (own.length ? sec(t('你喜欢的'), rows(own, { two: own.length > 3, r: Math.min(5, Math.ceil(own.length / 2)) })) : '')
-    + (rest.length ? sec(own.length ? t('你还没喜欢过的') : t('大家听得最多的'), rows(rest.slice(0, 10), { wide: 1, all: rest })) : '')
+    + (rest.length ? sec(own.length ? t('你还没喜欢过的') : t('大家听得最多的'), `<div id="most">${rows(rest.slice(0, 10), { wide: 1, all: rest })}</div>${rest.length > 10 ? `<p class="rest"><button data-rest>${t('全部 {n} 首', { n: rest.length })}</button></p>` : ''}`) : '')
     + rel('albums', t('专辑')) + rel('singles', t('单曲'))
     + (a.related.length ? sec(t('相近的歌手'), `<div class="shelf">${a.related.map(face).join('')}</div>`, arrows()) : '') };
 }
@@ -293,11 +319,15 @@ async function albumPage(id) {
 const pos = {}, page = {}; let here = '';
 async function go() {
   const h = location.hash.slice(2) || '', [p, ...r] = h.split('/'), arg = r.join('/'), main = $('#main');
-  pos[here] = main.scrollTop; const back = go.back; go.back = false; here = h; lists = []; delete page.play; delete page.mix; menu();
-  const slow = p === 'artist' || p === 'album' || p === 'asked';
+  if (!h && !guest() && !busy()) { // nothing to make a list from yet: the first thing is a few songs
+    if (go.fresh) await refill().catch(() => {});
+    if (!mine.length && !DB.today.length) { history.replaceState(null, '', '#/start'); return go(); }
+  }
+  pos[here] = main.scrollTop; const back = go.back; go.back = false; here = h; lists = []; delete page.play; delete page.mix; delete page.rest; menu();
+  const slow = ['artist', 'album', 'asked', 'hidden'].includes(p);
   if (slow) setTimeout(() => { if (here === h && main.dataset.for !== `x${h}`) main.innerHTML = '<div class="wait"></div>'; }, 300);
   let v;
-  try { v = p === 'music' ? music() : p === 'kind' ? kind(arg) : p === 'search' ? search(decodeURIComponent(arg)) : p === 'artist' ? await artistPage(arg) : p === 'album' ? await albumPage(arg) : p === 'asked' ? await asked(arg) : today(p === 'today'); }
+  try { v = p === 'music' ? music() : p === 'kind' ? kind(arg) : p === 'search' ? search(decodeURIComponent(arg)) : p === 'artist' ? await artistPage(arg) : p === 'album' ? await albumPage(arg) : p === 'asked' ? await asked(arg) : p === 'start' ? start() : p === 'youtube' ? youtube() : p === 'settings' && !guest() ? settings() : p === 'hidden' && !guest() ? await hiddenPage() : today(p === 'today'); }
   catch { v = { html: `<p class="none">${t('这一页没有读出来')}</p><div class="acts"><button class="btn" data-again>${t('再试一次')}</button></div>` }; }
   if (here !== h) return;
   main.dataset.for = `x${h}`; main.innerHTML = `<div class="page ${v.cls || ''}">${v.html}</div>`; await v.after?.();
@@ -307,11 +337,11 @@ async function go() {
 }
 addEventListener('popstate', () => { go.back = true; }); addEventListener('hashchange', go);
 function chrome() {
-  const nav = [['', t('今天'), I.day], ['music', t('我的音乐'), I.lib], ['search', t('搜索'), I.find]];
+  const nav = [['', guest() ? t('开始') : t('今天'), guest() ? I.heart : I.day], !guest() && ['music', t('我的音乐'), I.lib], ['search', t('搜索'), I.find]].filter(Boolean);
   $('#rail').ariaLabel = $('#tabs').ariaLabel = t('知音'); $('#now').ariaLabel = t('正在播放');
   $('#rail').innerHTML = `<a class="brand" href="#/"><svg viewBox="8 26 84 52" aria-hidden="true"><path d="M14 70 C21 70 26 36 37 36 C48 36 49 70 61 70 C75 70 86 62 86 49 C86 37 77 30 67 33"/><circle cx="69" cy="52" r="7"/></svg><span>${t('知音')}</span></a>`
     + nav.map(([k, n, i]) => `<a class="go" data-go="${k}" href="#/${k}">${i}<span>${n}</span></a>`).join('')
-    + `<div class="kinds">${kindTiles(120)}</div><button class="go" data-acct>${I.me}<span>${t('账号')}</span></button>`;
+    + `<div class="kinds">${guest() ? '' : kindTiles(120)}</div><button class="go" data-acct>${I.me}<span>${guest() ? t('登录') : t('账号')}</span></button>`;
   $('#tabs').innerHTML = nav.map(([k, n, i]) => `<a data-go="${k}" href="#/${k}">${i}<span>${n}</span></a>`).join('');
 }
 function onScroll() {
@@ -330,8 +360,22 @@ function menu(items, at) {
   const el = $('#menu'); if (!items) { el.hidden = true; return; }
   el.innerHTML = items.filter(Boolean).map((x, i) => (x === '-' ? '<hr>' : x.href ? `<a role="menuitem" href="${esc(x.href)}" ${x.out ? 'target="_blank" rel="noopener"' : ''}>${esc(x.t)}</a>` : `<button role="menuitem" data-m="${i}" ${x.on ? 'class="on"' : ''}>${esc(x.t)}</button>`)).join('');
   el.hidden = false; menu.items = items.filter(Boolean);
-  if (!phone.matches) { const r = el.getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(at.x, innerWidth - r.width - 8))}px`; el.style.top = `${at.y + r.height > innerHeight - 8 ? Math.max(8, at.y - r.height - (at.up || 0)) : at.y}px`; } else el.style.left = el.style.top = '';
+  el.style.cssText = ''; place(el, at);
   $('a,button', el)?.focus({ preventScroll: true });
+}
+// nothing may lie on YouTube's player: a menu that would goes beside it, or under it, or over the dock on a phone
+function place(el, at) {
+  const a = $('.art').getBoundingClientRect(), shown = a.width > 0 && a.height > 0, full = document.body.classList.contains('full'), st = el.style;
+  if (phone.matches) {
+    if (!shown) return;
+    if (full) { st.maxHeight = `${innerHeight - a.bottom - 20}px`; st.setProperty('--from', `${a.bottom}px`); return; }
+    const top = $('#now').getBoundingClientRect().top; st.bottom = `${innerHeight - top + 8}px`; st.maxHeight = `${top - 24}px`; st.setProperty('--to', `${innerHeight - top}px`); return;
+  }
+  const { width: w, height: h } = el.getBoundingClientRect(), x = Math.max(8, Math.min(at.x, innerWidth - w - 8)), y = at.y + h > innerHeight - 8 ? Math.max(8, at.y - h - (at.up || 0)) : at.y;
+  const clear = ([l, t]) => l >= 8 && t >= 8 && l + w <= innerWidth - 8 && t + h <= innerHeight - 8 && (!shown || l + w <= a.left || l >= a.right || t + h <= a.top || t >= a.bottom);
+  const spot = [[x, y], [a.left - w - 8, y], [x, a.bottom + 8], [a.right + 8, y], [x, a.top - h - 8]].find(clear);
+  if (spot || !shown) { [st.left, st.top] = (spot || [x, y]).map((n) => `${n}px`); return; }
+  st.left = `${x}px`; st.top = `${a.bottom + 8}px`; st.maxHeight = `${innerHeight - a.bottom - 16}px`;
 }
 const songMenu = (s, at) => menu([
   { t: t('下一首放'), do: () => putNext(s) },
@@ -341,11 +385,9 @@ const songMenu = (s, at) => menu([
   { t: t('在 YouTube Music 里打开'), href: `https://music.youtube.com/watch?v=${s.v}`, out: 1 },
   { t: t('复制链接'), do: () => navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${s.v}`).then(() => toast(t('已复制'))) }, '-',
   { t: t('不想听'), do: () => dismiss(s) },
+  !guest() && !liked(s) && s.a[0]?.[0] && { t: t('不再推荐 {a}', { a: s.a[0][0] }), do: () => noArtist(s) },
 ], at);
-const acctMenu = (at) => menu([
-  { t: t('你的耳朵'), href: '/#ear' }, { t: t('导入和设置'), href: '/' }, UID === 'owner' && { t: t('后台'), href: '/admin' }, '-',
-  ...Object.entries(LANGS).map(([k, n]) => ({ t: n, on: k === LANG, do: () => api('account/lang', null, { lang: k }).then(() => location.reload()).catch(() => toast(t('没有连上，稍后再试'))) })),
-], at);
+const acctMenu = (at) => menu(guest() ? guestMenu() : [{ t: t('你的耳朵'), href: '/ear' }, { t: t('设置'), href: '#/settings' }, UID === 'owner' && { t: t('后台'), href: '/admin' }], at);
 
 /* ---------- playing ---------- */
 const Q = { list: [], i: 0 }; let yt, ready, want, playing = false, tab = 'ly', heard = null, fails = 0, begun = false, bySrc = 'station';
@@ -366,7 +408,13 @@ function load(on = true, at = 0) {
   $('#fill').style.width = `${s.d ? at / s.d * 100 : 0}%`; $('#t0').textContent = mmss(at); $('#t1').textContent = s.d ? mmss(s.d) : '';
   document.title = begun || on ? `${name(s)[0]} · ${s.a[0]?.[0] || ''}` : t('知音');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: name(s)[0], artist: s.a.map((a) => a[0]).join('、'), album: s.al?.[0] || '', artwork: [{ src: src(s, 600), sizes: '600x600' }] });
-  mark(); under(); words(s);
+  mark(); under(); words(s); if (Q.list.length - Q.i <= 4) reach(s);
+}
+// new songs near the one playing, fetched before the list runs out
+async function reach(s) {
+  if (reach.on || Q.far?.length > 5) return; reach.on = 1;
+  const r = await api('near', { vid: s.v, skip: Q.list.slice(-80).map((x) => x.v).join(',') }).catch(() => null); reach.on = 0;
+  if (r) Q.far = r.songs.map(take).filter((x) => !liked(x) && !out(x));
 }
 function step(n, from = n > 0 ? 'next' : 'prev') {
   if (n < 0 && (clockNow() > 5 || !Q.i)) { log(cur(), 'replay'); return yt?.seekTo?.(0, true); }
@@ -374,13 +422,20 @@ function step(n, from = n > 0 ? 'next' : 'prev') {
   if (from !== 'auto') fails = 0;
   if (Q.i + n >= Q.list.length) { // the list ran out: go on with songs of theirs that sit near the last one
     const last = cur(), used = new Set(Q.list.map((s) => s.v)), lane = last.l[0], close = mine.filter((s) => !used.has(s.v) && (!lane || s.l.includes(lane)));
-    Q.list.push(...mix(close.length > 20 ? close : mine.filter((s) => !used.has(s.v)), last, 26).slice(1));
+    const own = mix(close.length > 20 ? close : mine.filter((s) => !used.has(s.v)), last, 26).slice(1), far = (Q.far || []).filter((s) => !used.has(s.v)); Q.far = null;
+    Q.list.push(...own.flatMap((s, i) => (i % 3 === 1 && far.length ? [s, far.shift()] : [s])), ...(own.length < 20 ? far : []));
   }
   if (Q.i + n >= Q.list.length) return setPlaying(false);
   Q.i = Math.max(0, Q.i + n); bySrc = from; load(true);
 }
+function ended() { if (!Q.loop) return step(1, 'auto'); close('done'); bySrc = 'loop'; yt.seekTo(0, true); yt.playVideo(); }
+// what comes next in a new order, each song still near the one before it
+function shuffle() {
+  const now = cur(), was = [...Q.list], head = was.slice(0, Q.i + 1), rest = was.slice(Q.i + 1); if (rest.length < 2) return;
+  Q.list = [...head, ...mix(rest, now, 999).slice(1)]; under(); toast(t('后面的换了个顺序'), [t('撤销'), () => { if (cur() === now) { Q.list = was; under(); } }]);
+}
 function toggle() { if (!ready || !cur()) return; if (playing) yt.pauseVideo(); else yt.playVideo(); setPlaying(!playing); }
-function setPlaying(p) { if (playing === p && $('#pp').dataset.p === String(p)) return; playing = p; document.body.classList.toggle('playing', p); $('#pp').innerHTML = p ? I.pause : I.play; $('#pp').dataset.p = p; $('#pp').ariaLabel = p ? t('暂停') : t('播放'); if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'playing' : 'paused'; }
+function setPlaying(p) { if (playing === p && $('#pp').dataset.p === String(p)) return; playing = p; document.body.classList.toggle('playing', p); if (p) document.body.classList.remove('idle'); $('#pp').innerHTML = p ? I.pause : I.play; $('#pp').dataset.p = p; $('#pp').ariaLabel = p ? t('暂停') : t('播放'); if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'playing' : 'paused'; }
 function putNext(s) { if (!Q.list.length) return play([s]); const now = cur(); Q.list = Q.list.filter((x) => x !== s || x === now); Q.i = Q.list.indexOf(now); if (s !== now) Q.list.splice(Q.i + 1, 0, s); toast(t('下一首放《{s}》', { s: name(s)[0] })); under(); }
 /* The same, said of any song in a list: it leaves what is coming too. */
 function dismiss(s) {
@@ -401,7 +456,7 @@ function mark() { const v = begun ? cur()?.v : null; $$('[data-v]').forEach((e) 
    when it refuses everything on this network */
 async function broke(code) {
   const s = cur(); heard = null; fails++;
-  const told = [100, 101, 150].includes(code) ? api('play', null, { vid: s.v, ev: 'error', title: s.t, artist: s.a[0]?.[0], code }).then((r) => {
+  const told = !guest() && [100, 101, 150].includes(code) ? api('play', null, { vid: s.v, ev: 'error', title: s.t, artist: s.a[0]?.[0], code }).then((r) => {
     const gone = new Set(r.drop || []); if (!gone.size) return;
     const now = cur(); Q.list = Q.list.filter((x, i) => i <= Q.i || !gone.has(x.v)); Q.i = Q.list.indexOf(now);
   }).catch(() => {}) : null;
@@ -415,6 +470,7 @@ async function broke(code) {
 /* the log the picks learn from: a start, and how it ended */
 function log(s, ev, more = {}) {
   if (!s) return;
+  if (guest()) { if (ev === 'start' && !log.told) { log.told = 1; api('event', null, { name: 'sample_play' }).catch(() => {}); } return; }
   const body = { vid: s.v, lane: s.l[0] || null, ev, pos: Math.round(clockNow()), title: s.t, artist: s.a[0]?.[0] || '', dur: Math.round(lengthNow()) || null, vis: document.visibilityState, ...more };
   fetch('/api/play', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-zhiyin-uid': UID }, body: JSON.stringify(body) }).catch(() => {});
 }
@@ -427,15 +483,22 @@ function save() { if (begun && cur()) keep.set('q', { at: Date.now(), i: Math.mi
 
 /* ---------- likes and "not this" ---------- */
 function word(s, action) { return { vid: s.v, action, title: s.t, artist: s.a[0]?.[0] || '', artist_id: s.a[0]?.[1] || null, lane: s.l[0] || null }; }
-async function tell(path, body, undo) { try { await api(path, null, body); } catch (e) { if (e.message !== 'login') { undo(); toast(t('没有连上，稍后再试')); } } }
+async function tell(path, body, undo) { if (guest()) return; try { await api(path, null, body); } catch (e) { if (e.message !== 'login') { undo(); toast(t('没有连上，稍后再试')); } } }
 function setLike(s, on) {
   likes.set(s.v, on); mine = mine.filter((x) => x !== s);
   if (on) { s.at ||= DB.date; mine.push(s); mine.sort((a, b) => (b.at || '').localeCompare(a.at || '')); byKey.set(keyOf(s), s); }
   $$(`[data-like="${s.v}"]`).forEach((b) => { b.classList.toggle('on', on); b.ariaLabel = on ? t('不再喜欢') : t('喜欢'); });
   if (s === cur()) { $('#why').hidden = on || !s.why; $('#why').textContent = s.why || ''; }
 }
-function like(v) {
-  const s = M.get(v) || Q.list.find((x) => x.v === v), on = !liked(s); setLike(s, on);
+async function like(v) {
+  const s = M.get(v) || Q.list.find((x) => x.v === v);
+  if (guest()) { // the first heart makes an account, and from here on the page is theirs
+    if (!(await begin())) return;
+    await api('feedback', null, word(s, 'like')).catch(() => toast(t('没有连上，稍后再试'))); await renew(true); setLike(M.get(v) || s, true);
+    if (here.startsWith('start')) grow(s); else toast(t('记下了。今天的歌单会从你喜欢的歌里排'), [t('再挑几首'), () => { location.hash = '#/start'; }]);
+    return;
+  }
+  const on = !liked(s); setLike(s, on); if (ME().status !== 'ready') go.fresh = 1; if ($('#pick')) grow(on && s);
   tell(s.k === 'mine' ? 'unlike' : 'feedback', s.k === 'mine' ? { vid: v, back: on } : word(s, on ? 'like' : 'undo'), () => setLike(s, !on));
 }
 function hide(s, on) {
@@ -452,7 +515,7 @@ async function words(s) {
   if (cur() !== s) return; LY = r.found ? { ...r, synced: r.lines.some((l) => l.t > 0) } : { lines: [] }; if (tab === 'ly') under();
 }
 function under() {
-  const el = $('#under'); $$('.seg button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); b.ariaPressed = b.dataset.tab === tab; });
+  const el = $('#under'); $$('.seg [data-tab]').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); b.ariaPressed = b.dataset.tab === tab; });
   el.classList.toggle('plain', tab === 'ly' && !!LY && !LY.synced);
   if (tab === 'q') { lists[99] = Q.list; el.innerHTML = `<div data-list="99">${Q.list.slice(Q.i, Q.i + 40).map((s, k) => row(s, Q.i + k)).join('')}</div>`; el.scrollTop = 0; return mark(); }
   el.innerHTML = !LY ? '' : !LY.lines.length ? `<p class="quiet">${t('这首没有找到歌词')}</p>` : LY.lines.map((l, i) => `<div class="ly" data-ly="${i}">${esc(l.x) || '♪'}${l.tr ? `<small>${esc(l.tr)}</small>` : ''}</div>`).join('');
@@ -474,12 +537,13 @@ function player() {
     <div class="meta"><div id="mt" style="min-width:0"></div><button id="mh"></button></div><p class="why" id="why" hidden></p>
     <div class="seek" id="seek" role="slider" tabindex="0" aria-label="${t('进度')}"><div><i id="fill"></i></div></div><div class="tm"><span id="t0"></span><span id="t1"></span></div>
     <div class="ctl"><button class="side l" id="no" aria-label="${t('不想听这首')}">${I.no}</button><button class="prev" data-step="-1" aria-label="${t('上一首')}">${I.prev}</button><button class="p" id="pp" aria-label="${t('播放')}">${I.play}</button><button data-step="1" aria-label="${t('下一首')}">${I.next}</button><button class="side" id="fs" aria-label="${t('放大')}">${phone.matches ? I.down : I.full}</button></div></div>
-    <div class="seg"><button data-tab="ly" class="on">${t('歌词')}</button><button data-tab="q">${t('接下来')}</button></div><div class="under" id="under"></div>`;
+    <div class="seg"><button data-tab="ly" class="on">${t('歌词')}</button><button data-tab="q">${t('接下来')}</button><span class="sp"></span><button class="icb" id="mixq" aria-label="${t('后面的换个顺序')}">${I.mix}</button><button class="icb" id="loop" aria-pressed="false" aria-label="${t('单曲循环')}">${I.loop}</button></div><div class="under" id="under"></div>`;
   window.onYouTubeIframeAPIReady = () => { yt = new YT.Player('yt', { width: '100%', height: '100%', playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
-    events: { onReady() { ready = true; if (want) { const [s, on, at] = want; want = null; if (cur()?.v === s.v) yt[on ? 'loadVideoById' : 'cueVideoById'](s.v, at); } },
-      onStateChange(e) { const S = YT.PlayerState; if (e.data === S.PLAYING) { fails = 0; begun = true; setPlaying(true); $('.yt').classList.add('up'); open(); mark(); document.title = `${name(cur())[0]} · ${cur().a[0]?.[0] || ''}`; } else if (e.data === S.PAUSED) setTimeout(() => { if (yt.getPlayerState() === S.PAUSED) { setPlaying(false); save(); } }, 300); else if (e.data === S.ENDED) step(1, 'auto'); },
+    events: { onReady() { ready = true; if (noYT) { noYT = false; document.body.classList.remove('noyt'); if (guest() && !here) go(); } if (want) { const [s, on, at] = want; want = null; if (cur()?.v === s.v) yt[on ? 'loadVideoById' : 'cueVideoById'](s.v, at); } },
+      onStateChange(e) { const S = YT.PlayerState; if (e.data === S.PLAYING) { fails = 0; begun = true; setPlaying(true); $('.yt').classList.add('up'); open(); mark(); document.title = `${name(cur())[0]} · ${cur().a[0]?.[0] || ''}`; } else if (e.data === S.PAUSED) setTimeout(() => { if (yt.getPlayerState() === S.PAUSED) { setPlaying(false); save(); } }, 300); else if (e.data === S.ENDED) ended(); },
       onError: (e) => broke(e.data) } }); };
-  const j = document.createElement('script'); j.src = 'https://www.youtube.com/iframe_api'; j.onerror = () => toast(t('连不上 YouTube，歌放不出来')); document.head.append(j);
+  const j = document.createElement('script'); j.src = 'https://www.youtube.com/iframe_api'; const down = () => { if (ready || noYT) return; noYT = true; api('event', null, { name: 'yt_down' }).catch(() => {}); document.body.classList.toggle('noyt', guest()); if (guest()) { if (!here) go(); } else toast(t('连不上 YouTube，歌放不出来')); };
+  j.onerror = down; setTimeout(down, 9000); document.head.append(j);
   const sk = $('#seek'), to = (e) => { const r = sk.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
   sk.addEventListener('pointerdown', (e) => { sk.setPointerCapture(e.pointerId); tick.drag = true; const mv = (x) => { $('#fill').style.width = `${to(x) * 100}%`; $('#t0').textContent = mmss(to(x) * lengthNow()); }; mv(e); sk.onpointermove = mv; sk.onpointerup = sk.onpointercancel = (x) => { sk.onpointermove = null; tick.drag = false; if (x.type === 'pointerup') yt?.seekTo?.(to(x) * lengthNow(), true); }; });
   sk.addEventListener('keydown', (e) => { const n = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (n) { e.stopPropagation(); yt?.seekTo?.(Math.max(0, clockNow() + n), true); } });
@@ -500,6 +564,15 @@ document.addEventListener('click', (e) => {
   if ((b = c('[data-acct]'))) return acctMenu(near0(b));
   if ((b = c('[data-more]'))) return songMenu(M.get(b.dataset.more), near0(b));
   if ((b = c('[data-like]'))) { e.preventDefault(); return like(b.dataset.like); }
+  if ((b = c('[data-note]'))) { $('#note').innerHTML = noteForm(DB.lanes.find((x) => x.k === b.dataset.note)); return $('#note textarea').focus(); }
+  if (c('[data-how]')) { how = !how; return redraw(); }
+  if ((b = c('[data-name]'))) { if (!$('#pick')) { location.hash = `#/search/${encodeURIComponent(b.dataset.name)}`; return; } pq = $('#pick').value = b.dataset.name; return picks(pq); }
+  if ((b = c('[data-set]'))) return setting[b.dataset.set](b).catch((x) => { if (x.message !== 'login') toast(x.message || t('没有连上，稍后再试')); });
+  if ((b = c('button[data-lang]'))) return setLang(b.dataset.lang); if ((b = c('[data-back]'))) return putBack(b);
+  if (c('[data-retry]')) return api('setup', null, {}).then(() => renew(true)).catch((x) => toast(x.message || t('没有连上，稍后再试')));
+  if (c('[data-renew]')) return renew(true); if (c('[data-ytm]')) return toYTM(); if ((b = c('[data-keep]'))) return keepList(b); if (c('[data-every]')) { asks.every = 1; return hits(''); }
+  if (c('[data-rest]')) { c('.rest').remove(); $('#most').innerHTML = rows(page.rest, { wide: 1 }); return mark(); }
+  if (c('#mixq')) return shuffle(); if ((b = c('#loop'))) { Q.loop = !Q.loop; b.classList.toggle('on', Q.loop); b.ariaPressed = Q.loop; return; }
   if (c('a')) { if (c('#now') && document.body.classList.contains('full')) full(false); return; }
   if ((b = c('[data-ask]'))) return ask(b.dataset.ask);
   if (c('[data-again]')) return go();
@@ -523,12 +596,15 @@ document.addEventListener('touchstart', (e) => { const b = e.target.closest('[da
 for (const ev of ['touchmove', 'touchend', 'touchcancel']) document.addEventListener(ev, () => clearTimeout(held), { passive: true });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'lq') { L.q = e.target.value; clearTimeout(fillMusic.t); fillMusic.t = setTimeout(fillMusic, 90); }
+  if (e.target.id === 'pick') { pq = e.target.value; picks(pq); }
+  if (e.target.name === 'link') bringing = e.target.value;
   if (e.target.id === 'q') { sq = e.target.value; asks.bad = null; history.replaceState(null, '', `#/search/${encodeURIComponent(sq)}`); here = location.hash.slice(2); hits(sq); }
 });
+document.addEventListener('submit', (e) => { if (e.target.id === 'bring') { e.preventDefault(); bring(e.target); } if (e.target.id === 'nf') { e.preventDefault(); saveNote(e.target); } if (e.target.id === 'invite') { e.preventDefault(); inviteOne(e.target); } });
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (!$('#menu').hidden) { const all = $$('#menu a, #menu button'), i = all.indexOf(document.activeElement), n = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (n) { e.preventDefault(); return all[(i + n + all.length) % all.length].focus(); } if (e.key === 'Escape') return menu(); return; }
-  if (e.target.matches('input')) { if (e.key === 'Escape') e.target.blur(); if (e.key === 'Enter' && e.target.id === 'q') { const r = $('#hits .row, #hits [data-ask]'); if (r) { r.click(); e.target.blur(); } } return; }
+  if (e.target.matches('textarea')) return; if (e.target.matches('input')) { if (e.key === 'Escape') e.target.blur(); if (e.key === 'Enter' && e.target.id === 'q') { const r = $('#hits .row, #hits [data-ask]'); if (r) { r.click(); e.target.blur(); } } return; }
   const on = e.target.closest?.('[data-v]');
   if (e.key === 'Enter' && on === e.target && on) { e.preventDefault(); return on.click(); }
   if (e.key === ' ' && !e.target.matches('button')) { e.preventDefault(); toggle(); } else if (e.key === '/') { e.preventDefault(); location.hash = '#/search'; }
@@ -536,21 +612,24 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- a page left open moves to the new day by itself ---------- */
-async function renew() {
-  const was = DB.date; try { await stock(); } catch { return; }
-  for (const s of Q.list) if (!M.has(s.v)) M.set(s.v, s);
-  Q.list = Q.list.map((s) => M.get(s.v)); if (heard) heard = M.get(heard.v);
-  chrome(); if (!here || DB.date !== was) go(); else $$('[data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === here));
-  if (!begun && (DB.date !== was || !Q.list.length)) { Q.list = songsToday(); Q.i = 0; load(false); }
+async function refill() {
+  await stock(); const kept = (l) => l && Object.assign(l.map((s) => M.get(s.v) || (M.set(s.v, s), s)), { from: l.from, mix: l.mix });
+  lists = lists.map(kept); Q.list = kept(Q.list); if (heard) heard = kept([heard])[0]; go.fresh = 0;
+}
+async function renew(all) {
+  const was = DB.date, ids = DB.today.map((x) => x[0]).join(), y = $('#main').scrollTop; try { await refill(); } catch { return; }
+  chrome(); if (busy()) watch(); const same = DB.today.map((x) => x[0]).join() === ids;
+  if (DB.date !== was || (!here && !(all && same && mine.length > 60))) { await go(); $('#main').scrollTop = y; } else if (all && here === 'music') fillMusic(); else if (!here && $('.state')) $('.state').outerHTML = stateLine(); else $$('[data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === here));
+  if (!begun && (DB.date !== was || !Q.list.length || all)) { Q.list = songsToday(); Q.i = 0; load(false); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && DB && Date.now() - stock.at > 18e5) renew(); });
 
 (async () => {
   document.title = t('知音');
-  const old = last();
+  const old = UID && last(); fromGoogle();
   if (!old) try { await stock(); } catch (e) { if (['login', 'account'].includes(e.message)) return; $('#main').innerHTML = `<div class="page"><p class="none">${t('没有连上知音')}</p><div class="acts"><button class="btn" onclick="location.reload()">${t('再试一次')}</button></div></div>`; return; }
-  chrome(); player(); await go();
+  chrome(); player(); document.body.classList.toggle('idle', guest()); await go();
   const q = keep.get('q');
   if (q && Date.now() - q.at < 12 * 36e5 && q.list[q.i]) { Q.list = q.list.map((s) => M.get(s.v) || (M.set(s.v, s), s)); Q.i = q.i; load(false, q.t); } else { Q.list = songsToday(); Q.i = 0; if (Q.list.length) load(false); }
-  if (old) renew();
+  if (old) renew(); else if (busy()) watch();
 })();

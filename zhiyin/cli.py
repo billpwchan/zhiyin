@@ -35,8 +35,7 @@ def main():
     sub.add_parser("check-key", help="one tiny call on the server's API key, the way listeners' calls are made")
     p = sub.add_parser("stats", help="the way in, counted per day and by where people came from")
     p.add_argument("--days", type=int, default=7)
-    p = sub.add_parser("waitlist", help="who asked to join while the seats were full (ZHIYIN_SEATS)")
-    p.add_argument("--admit", metavar="EMAIL", help="let this person in on their next Google sign-in, seats or not")
+    p = sub.add_parser("waitlist", help="who asked to join when places were still counted, and hasn't come back")
     p = sub.add_parser("cards", help="cards shared by link (/c/...), newest first")
     p.add_argument("--rm", metavar="ID", help="take one down")
     p = sub.add_parser("about", help="tell the editor who you are (languages, where you grew up); shown in its prompts")
@@ -161,13 +160,9 @@ def main():
     elif a.cmd == "waitlist":
         import time
         con = store.db()
-        if a.admit:
-            n = con.execute("update waitlist set admitted=? where lower(email)=lower(?)", (time.time(), a.admit)).rowcount
-            con.commit()
-            print(f"admitted {a.admit}: they get in on their next 'Join with Google'" if n else f"{a.admit} is not on the waitlist")
-        for r in con.execute("select email, name, ts, lang, admitted, src from waitlist order by ts"):
+        for r in con.execute("select email, name, ts, lang, src from waitlist order by ts"):
             print(f"{time.strftime('%m-%d %H:%M', time.localtime(r['ts']))}  {r['email']:32} {r['name'] or '-':16} "
-                  f"{r['lang'] or '-':8} {'NetEase' if r['src'] else 'YouTube':8} {'admitted' if r['admitted'] else 'waiting'}")
+                  f"{r['lang'] or '-':8} {'NetEase' if r['src'] else 'YouTube'}")
     elif a.cmd == "about":
         from . import accounts
         if a.text is not None:

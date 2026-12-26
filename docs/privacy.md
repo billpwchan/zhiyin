@@ -78,8 +78,8 @@ On the machine running Zhiyin:
 - how many Claude calls each listener made per day, and what they would cost on an API key;
 - a 512-number sound vector per song, shared by all listeners. The portrait compares the vectors of your likes, as
   a group, with all the others. Audio itself is never stored: previews are decoded in memory and thrown away;
-- for people who asked to join while the seats were full: their Google account id, email, name, language and when
-  they asked, until they are let in (the row is then deleted) or removed.
+- for people who asked to join before December 2026, when places could run out, and haven't come back: their Google
+  account id, email, name, language and when they asked, until they return (the row is then deleted) or are removed.
 
 Someone listening to the sample without signing in leaves no record of themselves: their plays are not recorded.
 The first page they open sets a cookie, `zy_r`, holding the link that brought them (`?ref=`, `utm_source`, or the
@@ -98,9 +98,9 @@ public playlist) is read, the record goes back to their browser, and the playlis
 covers, which give a record's dots their colour, pass through `/api/img` because their CDN won't let the page read
 them, and aren't written to disk (`ytm.PASS_HOSTS`). The
 titles and artists of its newest 600 songs go to Anthropic for a name, billed to the server's API key under the
-`cards` account and capped at `ZHIYIN_CARD_DAILY_USD` a day (default $2); the name is kept for 7 days in
-`card_names`, keyed by a hash of the playlist id and language, so the same list is named once a day (three times if
-they ask for another). How many records an address made in the last ten minutes is counted in memory only.
+`cards` account and capped at `ZHIYIN_CARD_DAILY_USD` a day (default $8); the name is kept for 7 days in
+`card_names`, keyed by a hash of the playlist id and language, so the same list keeps its name unless they
+ask for another. How many records an address made in the last ten minutes is counted in memory only.
 If a NetEase 我喜欢的音乐 is visible only to its owner, or holds fewer than 20 songs, the record is drawn from that
 person's own largest public playlist instead (`netease.biggest_own`; the owner comes from the profile link or the
 `userid` in a shared playlist link), read the same way, and the page names the list it used. Inside apps that can't
@@ -114,20 +114,17 @@ year in `kv` (`vs:<id>`, the id derived from the proof, so asking again for the 
 30 days after it was last asked for, swept by the scheduler; anyone with `/card?vs=<id>` can read those five. The friend's browser keeps them (localStorage `vs`, 30 days) to set beside their
 own record, and the comparison is worked out there.
 
-Someone who goes on from such a record to weekly stations ("Start from this playlist", `/api/card/follow`) gets an
-account made from that playlist alone, without Google. Drawing the record hands the browser a signed proof that names
-the list (`follow`, valid 7 days); one account is made per list, and the browser's session cookie is how they come
-back (Settings makes a 14-day sign-in link for another device). How many such accounts an address opened in the last
-day is counted in memory only (`LINK_JOINS_PER_DAY`). Google comes in only when every seat is taken, for who they are
-only (openid, email, profile; no YouTube scope), to keep a place on the waitlist; the link waits for that in a signed
-cookie, `zy_n`, for at most 15 minutes. Their account keeps the playlist's address and key in its settings (`netease`, for either app), and reads the public likes (and NetEase's 听歌排行) on the same clock as
+An account needs no Google (`/api/start`, `/api/card/follow`). Liking a first song makes one, and what it keeps is the
+songs liked in it; pasting a NetEase or QQ Music link makes one from that playlist. The browser's session cookie is how
+they come back; Settings makes a 14-day sign-in link for another device, or ties the account to a Google account (openid,
+email, profile; no YouTube scope). How many accounts an address opened and how many requests to Ask it made in the last
+day are counted in memory only (`STARTS_PER_DAY`, `LINK_JOINS_PER_DAY`, `ASKS_PER_DAY`). An account made from a playlist keeps the playlist's address and key in its settings (`netease`, for either app), and reads the public likes (and NetEase's 听歌排行) on the same clock as
 YouTube likes: every 6 hours while they listen, at least every 25 days while they are away (`library.sync_from_app`).
 Each like is looked up on YouTube Music by artist and title (`library.match_app`); a match is kept as a library
 record with the app's song id and like date (estimated from release dates for QQ Music, which shows nobody when), and a like with no match keeps only its title, artists and date (`unmatched`), so it is never
 recommended back. Of the ranking only each song's score is kept (`ne_score`), as a sign of a favourite. Everything
-downstream is the same as for a YouTube library, and the 30-day rule below applies to it too: a playlist that can't
-be read for 30 days (made private, deleted) takes the library made from it, and the link, with it. With every seat
-taken, the waitlist row keeps the link as well (`src`), and admitting them starts from it.
+downstream is the same as for a YouTube library. A playlist that can no longer be read (made private, deleted) leaves the
+songs already read where they are, until its listener drops it or pastes another in Settings, or deletes the account.
 
 A card shared by link (`/c/<id>`) is the only thing kept: the 1080×1440 picture in `data/cards/`, and a row with the
 name, the number of liked songs, the first year, the language, the account if one shared it, a hash of the key that
@@ -147,7 +144,8 @@ including its Limited Use requirements, and YouTube's rule that data from its AP
   matched, tags, profile, stations and the taste's name. The account, its feedback and plays stay, and connecting
   again starts over. The server prints each one it deletes. When more than a quarter of the listeners can't be read
   at once (the connection breaking, not people leaving), it waits up to 2 more days for the operator to fix it,
-  then deletes anyway, so nothing outlives 30 days;
+  then deletes anyway, so nothing read from YouTube outlives 30 days. Songs from a NetEase or QQ Music playlist, and
+  songs liked in Zhiyin, stay: each song keeps where it came from (`source`);
 - the dislikes, subscriptions and own-playlist songs are re-read with the likes, at most once a day, and deleted
   with them; if they can't be re-read for 28 days they are deleted on their own;
 - the first quick list of liked videos, used to draw the record before the library exists, is deleted as soon as
@@ -160,7 +158,7 @@ including its Limited Use requirements, and YouTube's rule that data from its AP
   original request text, its date and language are kept;
 - deleting an account deletes everything about it at once.
 
-The owner of the server can read all of it. The join sheet and the welcome page link to the privacy page, which
+The owner of the server can read all of it. The front page links to the privacy page, which
 says so.
 
 ## What leaves the machine
