@@ -28,10 +28,10 @@ struct ModelTests {
 
     @Test func noArtistTwiceInARowWhenThereAreOthers() {
         let all = (0 ..< 40).map { song("v\($0)", "T\($0)", by: "artist \($0 % 10)") }
-        for _ in 0 ..< 20 {
+        for _ in 0 ..< 400 {      // it once failed one time in eighty
             let o = Mix.ordered(all)
             #expect(Set(o).count == 40)
-            #expect(!zip(o.prefix(20), o.dropFirst()).contains { $0.artist == $1.artist })
+            #expect(!zip(o.prefix(30), o.dropFirst()).contains { $0.artist == $1.artist })
         }
     }
 

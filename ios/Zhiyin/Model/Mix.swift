@@ -30,10 +30,11 @@ nonisolated enum Mix {
         while !left.isEmpty, out.count < limit {
             let prev = out.last, recent = Set(out.suffix(8).map(\.artist))
             var best = 0, score = -Float.infinity
-            for _ in 0 ..< min(46, left.count) {
-                let i = Int.random(in: 0 ..< left.count), s = left[i]
+            // a long list is sampled; a short one is looked through, or the only other artist left could be missed
+            for k in 0 ..< min(46, left.count) {
+                let i = left.count > 46 ? Int.random(in: 0 ..< left.count) : k, s = left[i]
                 var w = 1.3 * near(prev, s) + 0.5 * Float(min(1, Day.ago(s.last) / 60))
-                w += 0.12 * Float(min(6, s.plays)) + 0.5 * Float.random(in: 0 ..< 1) - (recent.contains(s.artist) ? 2 : 0)
+                w += 0.12 * Float(min(6, s.plays)) + 0.5 * Float.random(in: 0 ..< 1) - (recent.contains(s.artist) ? 2 : 0) - (prev?.artist == s.artist ? 2 : 0)
                 if w > score { score = w; best = i }
             }
             out.append(left.remove(at: best))
