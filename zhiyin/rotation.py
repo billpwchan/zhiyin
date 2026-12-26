@@ -122,6 +122,11 @@ def view() -> dict:
             "ed": ed.get("id"), "now": round(time.time())}
 
 
+def resting() -> set[str]:
+    """Their own songs they asked not to hear for a while."""
+    return {v for v, until in settings.load().get("rest", {}).items() if until > time.time()}
+
+
 def hush(vid: str, days: float) -> None:
     """Keep one like out of the stations for `days` (0 lets it back)."""
     s = settings.load()

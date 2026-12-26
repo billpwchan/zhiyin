@@ -5,7 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from zhiyin import accounts, audio, daily, i18n, library, server, shelf, store, ytm
+from zhiyin import accounts, audio, daily, i18n, library, server, shelf, store, where, ytm
 
 
 def song(v, title, artist, **k):
@@ -66,14 +66,22 @@ def test_the_phone_signs_in_with_a_code_that_works_once(here, monkeypatch):
     r = c.get("/auth/app", params={"c": ch})
     assert r.headers["location"] == "/login" and "zy_app" in r.headers["set-cookie"]
     tok = accounts.new_session("owner")
-    r = c.get("/auth/app", params={"c": ch}, headers={"cookie": f"{accounts.COOKIE}={tok}"})
+    me = {"cookie": f"{accounts.COOKIE}={tok}"}
+    r = c.get("/auth/app", params={"c": ch}, headers=me)
+    assert r.status_code == 200 and '"mode": "app"' in r.text and "code=" not in r.text   # it asks first
+    assert c.post("/auth/app", params={"c": ch}, headers={**me, "sec-fetch-site": "cross-site"}).status_code == 403
+    r = c.post("/auth/app", params={"c": ch}, headers=me)
     code = r.headers["location"].split("code=")[1]
     assert r.headers["location"].startswith("zhiyin://in?code=")
     assert c.post("/auth/app/token", json={"code": code, "v": "w" * 50}).status_code == 400
     assert c.post("/auth/app/token", json={"code": code, "v": verifier}).status_code == 400   # a wrong try uses it up
-    code = c.get("/auth/app", params={"c": ch}, headers={"cookie": f"{accounts.COOKIE}={tok}"}).headers["location"].split("code=")[1]
+    just = {"cookie": f"{accounts.COOKIE}={tok}; zy_app_ok={ch}"}   # signed in for the app a moment ago
+    code = c.get("/auth/app", params={"c": ch}, headers=just).headers["location"].split("code=")[1]
     got = c.post("/auth/app/token", json={"code": code, "v": verifier}).json()
     assert got["uid"] == "owner" and accounts.session_uid(got["token"]) == "owner"
+    r = c.post("/auth/app", params={"c": ch, "other": 1}, headers=me)
+    assert r.headers["location"] == "/login" and accounts.session_uid(tok) is None
+    assert c.post("/auth/app", params={"c": ch}, headers=me).headers["location"] == "/login"
 
 
 def test_apple_songs_are_found_once_and_misses_are_kept(here, monkeypatch):
@@ -87,6 +95,24 @@ def test_apple_songs_are_found_once_and_misses_are_kept(here, monkeypatch):
     n = len(asked)
     assert shelf.match_apple(songs) == 0 and len(asked) == n
     assert i18n.of()
+
+
+def test_a_song_put_to_rest_stays_out_after_a_reload(here):
+    c = TestClient(server.app)
+    assert c.post("/api/mine/hush", json={"vid": "a".ljust(11, "_"), "days": 90}).status_code == 200
+    assert "a".ljust(11, "_") in shelf.home("zh-Hans")["no"]
+    c.post("/api/mine/hush", json={"vid": "a".ljust(11, "_"), "days": 0})
+    assert "a".ljust(11, "_") not in shelf.home("zh-Hans")["no"]
+
+
+def test_what_apple_played_says_nothing_about_youtube(here, monkeypatch):
+    seen = []
+    monkeypatch.setattr(where, "facts", lambda vids, fetch=True: seen.extend(vids) or {})
+    c = TestClient(server.app)
+    for v, via in (("a", "apple"), ("b", "youtube")):
+        assert c.post("/api/play", json={"vid": v.ljust(11, "_"), "ev": "done", "via": via}).json()["ok"]
+    where.places()
+    assert seen == ["b".ljust(11, "_")]
 
 
 def test_a_tune_to_sing_over_is_not_the_song(monkeypatch):

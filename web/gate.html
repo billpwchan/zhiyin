@@ -34,6 +34,12 @@ if (G.mode === 'switch') {
     <h1>${t('这个链接是给{name}的', { name: esc(G.name) })}</h1>
     <p>${t('这个浏览器现在登录的是{me}。换成{name}之后，这里会显示{name}的电台。', { me: esc(G.me || t('另一位听众')), name: esc(G.name) })}</p>
     <div class="gate-acts"><a class="btn" href="/i/${encodeURIComponent(G.token)}?go=1">${t('以{name}的身份进入', { name: esc(G.name) })}</a><a class="tb" href="/">${t('保持现在的账号')}</a></div>${langs}`;
+} else if (G.mode === 'app') {
+  el.innerHTML = `${MARK}
+    <h1>${t('在手机的知音里登录')}</h1>
+    <p>${t('这个浏览器登录的是{me}。', { me: esc(G.me || t('你的账号')) })}</p>
+    <form method="post" action="/auth/app?c=${G.c}" class="gate-acts"><button class="btn">${t('登录')}</button><button class="tb" formaction="/auth/app?c=${G.c}&other=1">${t('用别的账号')}</button></form>
+    <p class="gate-note">${t('不是你在手机上点的登录，就关掉这一页。')}</p>${langs}`;
 } else if (G.mode === 'outside') {
   // Google won't sign anyone in inside WeChat, Zhihu, Instagram…: the same step, in the phone's own browser
   const APPS = { wechat: t('微信'), wecom: t('企业微信'), zhihu: t('知乎'), weibo: t('微博'), qq: 'QQ', xhs: t('小红书'), douyin: t('抖音'),

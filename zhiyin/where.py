@@ -64,7 +64,7 @@ def shut(f: dict, country: str) -> bool:
 def places(uid: str | None = None, fetch: bool = True) -> tuple[str, ...]:
     """The countries YouTube may take this listener to be in, from the songs that failed and the songs that played:
     one when the failures say so, several when only what played says anything, none when nothing does."""
-    rows = store.db().execute("select vid, ev from plays where uid=? and ts>? and test=0 and ev in ('error', 'done') order by ts desc limit 400",
+    rows = store.db().execute("select vid, ev from plays where uid=? and ts>? and test=0 and ev in ('error', 'done') and coalesce(via, '')<>'apple' order by ts desc limit 400",
                               (uid or store.uid(), time.time() - RECENT_D * 86400)).fetchall()
     bad, good = ([v for v in dict.fromkeys(r["vid"] for r in rows if r["ev"] == ev)][:n] for ev, n in (("error", 50), ("done", 100)))
     if not bad and not good:

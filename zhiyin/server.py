@@ -1092,6 +1092,7 @@ def _signed_in(resp: Response, uid: str, request: Request) -> Response:
     if (c := request.cookies.get("zy_app")) and "location" in resp.headers:   # they came from the phone app: back to it
         resp.headers["location"] = f"/auth/app?c={quote(c, safe='')}"
         resp.delete_cookie("zy_app")
+        resp.set_cookie("zy_app_ok", c, max_age=120, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
     tok = accounts.new_session(uid, request.headers.get("user-agent", ""))
     resp.set_cookie(accounts.COOKIE, tok, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax",
                     secure=google.public_url().startswith("https"))
@@ -1164,13 +1165,38 @@ def logout(request: Request):
 
 # The phone app signs in through the system's browser sheet, where the listener may already be signed in here. It gets
 # back a code that works once, for two minutes, and only with the secret whose hash it sent when it opened the sheet.
+# Any app may open that sheet, and somebody else may be holding the phone: unless they signed in for it just now, the
+# page says whose account it is and waits for a press.
+CHALLENGE = r"^[A-Za-z0-9_-]{43}$"
+
+
 @app.get("/auth/app")
-def app_door(request: Request, c: Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{43}$")]):
+def app_door(request: Request, c: Annotated[str, Query(pattern=CHALLENGE)]):
     uid = accounts.session_uid(request.cookies.get(accounts.COOKIE)) if AUTH else store.OWNER
     if not uid:
         r = RedirectResponse("/login", 303)
         r.set_cookie("zy_app", c, max_age=900, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
         return r
+    if request.cookies.get("zy_app_ok") == c:
+        r = _app_code(uid, c)
+        r.delete_cookie("zy_app_ok")
+        return r
+    return _gate("app", request, me=(accounts.get(uid) or {}).get("name") or "", c=c)
+
+
+@app.post("/auth/app")
+def app_yes(request: Request, c: Annotated[str, Query(pattern=CHALLENGE)], other: bool = False):
+    uid = accounts.session_uid(request.cookies.get(accounts.COOKIE)) if AUTH else store.OWNER
+    if uid and not other:
+        return _app_code(uid, c)
+    accounts.end_session(request.cookies.get(accounts.COOKIE))   # another account: sign in again, for the app
+    r = RedirectResponse("/login", 303)
+    r.delete_cookie(accounts.COOKIE)
+    r.set_cookie("zy_app", c, max_age=900, httponly=True, samesite="lax", secure=google.public_url().startswith("https"))
+    return r
+
+
+def _app_code(uid: str, c: str) -> Response:
     code = secrets.token_urlsafe(24)
     con = store.db()
     con.execute("delete from kv where k like 'app:%' and json_extract(v, '$.t') < ?", (time.time() - 120,))
@@ -1642,6 +1668,7 @@ class Play(BaseModel):
     fam: int | None = Field(None, ge=0, le=2)
     probe: Literal["low", "graph"] | None = None
     code: int | None = Field(None, ge=0, le=999)   # YouTube's reason, with an error
+    via: Literal["youtube", "apple"] | None = None   # what sounded it: the phone app has two players
     kind: Literal["fav", "again"] | None = None   # one of their own likes, woven in between new songs (rotation.py)
     title: str | None = Field(None, max_length=300)
     artist: str | None = Field(None, max_length=200)
@@ -1650,10 +1677,10 @@ class Play(BaseModel):
 @app.post("/api/play")
 def play(p: Play):
     con = store.db()
-    con.execute("insert into plays (vid, lane, ts, ev, pos, uid, title, artist, src, dur, idle, vis, test, fit, slot, fam, probe, kind, code)"
-                " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    con.execute("insert into plays (vid, lane, ts, ev, pos, uid, title, artist, src, dur, idle, vis, test, fit, slot, fam, probe, kind, code, via)"
+                " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (p.vid, p.lane, store.now(), p.ev, p.pos, store.uid(), p.title, p.artist, p.src, p.dur, p.idle, p.vis,
-                 int(p.test), p.fit, p.slot, p.fam, p.probe, p.kind, p.code))
+                 int(p.test), p.fit, p.slot, p.fam, p.probe, p.kind, p.code, p.via))
     con.commit()
     if p.ev == "error" and not p.test:
         return {"ok": True, "drop": _wont_play()}

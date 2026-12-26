@@ -5,7 +5,7 @@ import re
 import time
 from collections import Counter
 
-from . import audio, daily, edition, i18n, library, llm, signals, store, taste, where, ytm
+from . import audio, daily, edition, i18n, library, llm, rotation, signals, store, taste, where, ytm
 from .text import fold
 
 TIDY_MODEL = "sonnet"
@@ -160,7 +160,7 @@ def home(lang: str | None = None) -> dict:
              for l in prof.get("lanes", [])]
     at = where.places(fetch=False)
     return {"date": now["date"], "pid": now["pid"], "today": [[s["vid"], s["kind"]] for s in now["songs"]], "lanes": lanes, "songs": songs,
-            "no": [v for v, a in said.items() if a == "dislike"], "country": at[0] if len(at) == 1 else None}
+            "no": list({v for v, a in said.items() if a == "dislike"} | rotation.resting()), "country": at[0] if len(at) == 1 else None}
 
 
 # ---------- the catalogue ----------
