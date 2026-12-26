@@ -3,6 +3,11 @@ import SwiftUI
 
 @main
 struct ZhiyinApp: App {
+    init() {
+        let day = Shelf.shared.today, left = Kept.read().flatMap { $0.songs.indices.contains($0.index) ? $0.songs[$0.index] : nil } ?? day.first
+        guard let first = day.first, let left else { return }
+        Covers.shared.wake([(day.first { $0.c.contains("googleusercontent") } ?? first).c], [left.c, first.c] + day.prefix(8).map(\.c))
+    }
     var body: some Scene {
         WindowGroup { RootView().preferredColorScheme(.dark).tint(Color.amber) }
     }

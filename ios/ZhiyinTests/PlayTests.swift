@@ -290,6 +290,25 @@ private final class Pretend: Deck {
         p.clear()
     }
 
+    /// Whatever an engine says, music is a clock that goes on: until it does, nothing on the screen may dance.
+    @Test func onlyAClockThatGoesOnIsMusic() async {
+        let deck = Pretend(), (p, log) = player(deck)
+        p.play(songs(5), at: 0)
+        #expect(p.playing && !p.sounding)
+        await settle { deck.on }
+        deck.at = 1; p.tick()
+        #expect(p.sounding && !p.waits)
+        log.now += 0.5; p.tick()
+        #expect(p.sounding && !p.waits)                             // a breath is nothing
+        log.now += 1; p.tick()
+        #expect(p.playing && p.waits && !p.sounding)
+        deck.at = 1.3; p.tick()
+        #expect(p.sounding && !p.waits)
+        log.now += 5; p.tick(); p.toggle()
+        #expect(!p.playing && !p.waits)
+        p.clear()
+    }
+
     /// Handed to YouTube Music, going along the list calls nobody; a press on a song does.
     @Test func aListForYouTubeMusicWaitsHere() async {
         let u = await Handing.link(songs(3), at: 40, daily: "PL1")

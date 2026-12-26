@@ -107,6 +107,21 @@ final class Walk: XCTestCase {
         open(["-zy.out", "YES"], signedIn: false); shot("56-door", after: 3)
     }
 
+    /// What waits below the screen can't be reached: every button there is, closed, once it has played, and closed again.
+    @MainActor func testBelow() {
+        open(); continueAfterFailure = true; Thread.sleep(forTimeInterval: 5)
+        func below(_ when: String) {
+            let low = app.buttons.matching(NSPredicate(format: "label IN %@", ["上一首", "Previous", "歌词", "歌詞", "Lyrics", "接下来", "接下來", "Up next"])).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" }
+            XCTAssert(low.isEmpty, "\(when): \(low)")
+        }
+        below("closed"); line.tap(); Thread.sleep(forTimeInterval: 1.5)
+        at(0.5, 0.2).press(forDuration: 0.03, thenDragTo: at(0.5, 0.8)); Thread.sleep(forTimeInterval: 1.5); below("closed again")
+        press("播放", "Play"); Thread.sleep(forTimeInterval: 9); line.tap(); Thread.sleep(forTimeInterval: 1.2); press("歌词", "歌詞", "Lyrics"); shot("90-words", after: 2)
+        at(0.5, 0.15).press(forDuration: 0.03, thenDragTo: at(0.5, 0.8)); Thread.sleep(forTimeInterval: 1.2); below("closed on the words")
+        line.tap(); shot("91-words", after: 0.35); shot("92-words", after: 1)
+        XCTAssert(has("上一首", "Previous"), "opens again")
+    }
+
     /// The site can't be reached: what was read before is still there, a page that wasn't says so, and pressing again answers.
     @MainActor func testOffline() {
         open(); Thread.sleep(forTimeInterval: 5); app.terminate()
@@ -217,7 +232,7 @@ final class Walk: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "나의")).firstMatch
         say("push right"); let r = row.frame.midY / app.frame.height; at(0.3, r).press(forDuration: 0.03, thenDragTo: at(0.75, r), withVelocity: 500, thenHoldForDuration: 0.2); shot("80-next", after: 0.8)
-        say("push left"); let f = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fall In")).firstMatch.frame.midY / app.frame.height; at(0.7, f).press(forDuration: 0.03, thenDragTo: at(0.1, f), withVelocity: 500, thenHoldForDuration: 0.2); shot("81-away", after: 1)
+        say("push left"); let f = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "괜찮아도")).firstMatch.frame.midY / app.frame.height; at(0.7, f).press(forDuration: 0.03, thenDragTo: at(0.1, f), withVelocity: 500, thenHoldForDuration: 0.2); shot("81-away", after: 1)
         press("撤销", "復原", "Undo"); Thread.sleep(forTimeInterval: 1)
         say("music"); tab(1); shot("82-music", after: 1.2); say("kind"); kind(); shot("83-kind", after: 1.4)
         say("back"); at(0.0, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5), withVelocity: 700, thenHoldForDuration: 0); shot("84-back", after: 1)

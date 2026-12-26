@@ -37,6 +37,11 @@ struct Press: ButtonStyle {
 }
 
 /// How things move. Nothing in the app animates with numbers of its own.
+extension AnyTransition {
+    /// Words in the place of other words: the ones there go first, so nobody has to read two at once.
+    static var turn: AnyTransition { .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.15)), removal: .opacity.animation(.easeOut(duration: 0.1))) }
+}
+
 enum Move {
     static let stage = Animation.spring(response: 0.42, dampingFraction: 0.9)       // the player, between the dock and the screen
     static let step = Animation.spring(response: 0.34, dampingFraction: 0.88)       // a sleeve, a line, a row to its place

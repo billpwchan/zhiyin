@@ -55,8 +55,10 @@ private struct Drawn: View, Animatable {
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .top) {
                 if p < 0.4 { DockGround(round: side).opacity(1 - ramp(p, 0.08, 0.4)) }
-                NowView(plan: plan).frame(width: plan.size.width, height: plan.size.height).opacity(ramp(p, 0.06, 0.45))
-                    .allowsHitTesting(player.isOpen).accessibilityHidden(p < 0.6)
+                // made when the dock begins to rise and gone when it is down again: hidden below the screen, its buttons could still be found
+                if p > 0 || player.isOpen {
+                    NowView(plan: plan).frame(width: plan.size.width, height: plan.size.height).opacity(ramp(p, 0.06, 0.45)).allowsHitTesting(player.isOpen)
+                }
                 // there all the way up while a finger holds it, seen or not; gone once the player has opened: clear buttons are still buttons
                 if p < 1 || !player.isOpen { DockFace(plan: plan, notice: notice, said: n, room: q, bare: p == 0).frame(width: dock.width, height: dock.height).opacity(1 - ramp(p, 0, 0.26)).allowsHitTesting(!player.isOpen).accessibilityHidden(p > 0.1) }
             }
@@ -74,10 +76,10 @@ private struct Drawn: View, Animatable {
     /// The one sleeve. In the dock it is a small picture of its own, drawn sharp; the moment anything moves, this takes over.
     @ViewBuilder private func sleeve(_ p: CGFloat, _ dock: CGRect) -> some View {
         let base = max(200, stage.room.width > 0 ? stage.room.width : plan.size.width - 48)
-        let slot = CGRect(x: dock.minX + 8, y: dock.minY + Plan.said * n * (1 - p) + 8, width: 44, height: 44)
+        let slot = CGRect(x: dock.minX + 10, y: dock.minY + Plan.said * n * (1 - p) + 8, width: 44, height: 44)
         let float = plan.float(stage.corner, above: dock.minY, keys: stage.keys, carry: stage.carry)
         let low = mix(slot, float, q), open = mix(stage.room, stage.spot, stage.spot.width > 0 ? f : 0), r = mix(low, open, p)
-        SleeveView(plan: plan, base: base, scale: r.width / base, corner: mix(mix(7, 12, q), mix(8, 6, f), p), lift: max(q, p), open: p, flat: f < 0.02)
+        SleeveView(plan: plan, base: base, scale: r.width / base, corner: mix(mix(11, 12, q), mix(8, 6, f), p), lift: max(q, p), open: p, flat: f < 0.02)
             .position(x: r.midX, y: r.midY)
             .opacity(p == 0 && q == 0 ? 0 : 1).allowsHitTesting(player.isOpen || q == 1)
     }
@@ -91,24 +93,20 @@ struct SleeveView: View {
     private var stage: Stage { .shared }
 
     var body: some View {
-        let i = player.index, rest = open == 1 && !player.playing && flat && stage.swipe == 0
+        let i = player.index, rest = open == 1 && !player.playing && flat && stage.swipe == 0, beside = flat && (open == 1 || stage.swipe != 0)
         ZStack {
-            ForEach([i - 1, i + 1].filter { player.queue.indices.contains($0) }, id: \.self) { k in
-                Cover(player.queue[k], base, corner: corner / scale)
-                    .offset(x: CGFloat(k - i) * plan.size.width).opacity(stage.swipe != 0 && flat ? 1 : 0)
+            // a sleeve is the same view before, during and after its song: when the songs move along, nothing is swapped
+            ForEach([i - 1, i, i + 1].filter { player.queue.indices.contains($0) }, id: \.self) { k in
+                Cover(player.queue[k], base, corner: 0).clipShape(.rect(cornerRadius: corner / scale, style: .continuous))
+                    .shadow(color: .black.opacity(0.42 * lift), radius: 26 / max(0.4, scale), y: 14)
+                    .scaleEffect(rest && k == i ? 0.86 : 1).animation(Move.stage, value: rest)
+                    .offset(x: CGFloat(k - i) * plan.size.width).opacity(k == i || beside ? 1 : 0).animation(nil, value: i)
             }
-            if let s = player.current {
-                ZStack {
-                    Cover(s, base, corner: 0).id(s.v)
-                    if player.source == .youtube, player.started {
-                        // it never leaves the tree, or the song would stop
-                        Hosted(view: player.youtube.view).opacity(player.video ? 1 : 0).animation(Move.quick, value: player.video)
-                            .allowsHitTesting(player.video)      // an advert's own buttons have to work
-                    }
-                }
-                .frame(width: base, height: base).clipShape(.rect(cornerRadius: corner / scale, style: .continuous))
-                .shadow(color: .black.opacity(0.42 * lift), radius: 26 / max(0.4, scale), y: 14)
-                .scaleEffect(rest ? 0.86 : 1).animation(Move.stage, value: rest)
+            if player.source == .youtube, player.seated {
+                // it never leaves the tree, or the song would stop. It comes softly and goes at once: what YouTube draws over a song that has stopped is not for here
+                Hosted(view: player.youtube.view).clipShape(.rect(cornerRadius: corner / scale, style: .continuous))
+                    .opacity(player.video ? 1 : 0).animation(player.video ? Move.quick : nil, value: player.video)
+                    .allowsHitTesting(player.video)      // an advert's own buttons have to work
             }
         }
         .frame(width: base, height: base)
@@ -125,10 +123,10 @@ struct SleeveView: View {
 struct DockGround: View {
     let round: CGFloat
     // it comes and goes with the player: the colour it had is there from the first frame
-    @State private var tint = Player.shared.current.flatMap { Covers.shared.litAlready($0.c)?.tint } ?? Color.raised
+    @State private var tint: Color?
     var body: some View {
         let c = Player.shared.current?.c ?? ""
-        Color.clear.glassEffect(.regular.tint(tint.opacity(0.62)), in: .rect(cornerRadius: round, style: .continuous))
+        Color.clear.glassEffect(.regular.tint((tint ?? Covers.shared.litAlready(c)?.tint ?? .raised).opacity(0.62)), in: .rect(cornerRadius: round, style: .continuous))
             .task(id: c) { if !c.isEmpty, let l = await Covers.shared.light(c), !Task.isCancelled { withAnimation(.easeOut(duration: 0.6)) { tint = l.tint } } }
             .accessibilityHidden(true)
     }
@@ -162,7 +160,7 @@ struct DockFace: View {
                     ForEach([i - 1, i, i + 1].filter { player.queue.indices.contains($0) }, id: \.self) { k in
                         let t = player.queue[k]
                         HStack(spacing: 11) {
-                            Cover(t, 44, corner: 7).opacity(k == i && !bare ? 0 : 1).frame(width: 44 * (1 - room), alignment: .leading).opacity(1 - room)
+                            Cover(t, 44, corner: 11).opacity(k == i && !bare ? 0 : 1).frame(width: 44 * (1 - room), alignment: .leading).opacity(1 - room)
                             VStack(alignment: .leading, spacing: 1) {
                                 SongTitle(song: t, size: 15.5, weight: .medium)
                                 Text(t.artists).font(.zy(13)).foregroundStyle(Color.ink2).lineLimit(1)
@@ -174,12 +172,12 @@ struct DockFace: View {
                 }.frame(maxHeight: .infinity)
             }
             .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.92), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
-            Button { Bump.press(); player.toggle() } label: { PlayGlyph(on: player.playing, size: 24).frame(width: 46, height: 52) }
+            Button { Bump.press(); player.toggle() } label: { PlayGlyph(on: player.playing, size: 24, waits: player.waits).frame(width: 46, height: 52) }
                 .accessibilityLabel(player.playing ? Text("暂停") : Text("播放"))
             Button { Bump.press(); player.next() } label: { GlyphView(.next, 22).frame(width: 44, height: 52) }.accessibilityLabel(Text("下一首"))
         }
         .buttonStyle(Press(scale: 0.86)).foregroundStyle(Color.ink)
-        .padding(.leading, 8 + 8 * room).padding(.trailing, 6).frame(height: Plan.row)
+        .padding(.leading, 10 + 6 * room).padding(.trailing, 6).frame(height: Plan.row)
         .overlay(alignment: .bottom) { Thread().padding(.horizontal, 16) }
         .contentShape(.rect)
         .onTapGesture { player.isOpen = true }
@@ -216,10 +214,20 @@ private struct Thread: View {
 /// Play turns into pause where it stands.
 struct PlayGlyph: View {
     let on: Bool, size: CGFloat
+    var waits = false                        // pressed, and the song is still on its way
     var body: some View {
         ZStack {
             GlyphView(.play, size).scaleEffect(on ? 0.6 : 1).opacity(on ? 0 : 1)
-            GlyphView(.pause, size).scaleEffect(on ? 1 : 0.6).opacity(on ? 1 : 0)
-        }.animation(Move.quick, value: on)
+            GlyphView(.pause, size).scaleEffect(on ? waits ? 0.72 : 1 : 0.6).opacity(on ? 1 : 0)
+            if on, waits { Turning().frame(width: size * 1.34, height: size * 1.34).transition(.opacity) }
+        }.animation(Move.quick, value: on).animation(Move.step, value: waits)
+    }
+}
+
+private struct Turning: View {
+    @State private var round = false
+    var body: some View {
+        Circle().trim(from: 0, to: 0.26).stroke(style: StrokeStyle(lineWidth: 2.2, lineCap: .round)).rotationEffect(.degrees(round ? 270 : -90))
+            .onAppear { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { round = true } }
     }
 }

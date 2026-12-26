@@ -111,7 +111,7 @@ struct SearchView: View {
     @ViewBuilder private func results(_ words: String, _ own: [Song]) -> some View {
         if !own.isEmpty {
             Text("你的").h2().padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
-            SongList(songs: Array(own.prefix(8)), mine: true, all: own, src: "find")
+            SongList(songs: Array(own.prefix(8)), mine: true, all: own, src: "find", still: true)
         }
         if words.count > 3, own.count < 4 {
             if asks.asking == words { Making(q: words).padding(.top, 14) } else {
@@ -132,7 +132,7 @@ struct SearchView: View {
             if !f.artists.isEmpty { Shelve(title: "歌手") { ForEach(f.artists) { FaceTile(face: $0) } } }
             if !more.isEmpty {
                 Text(verbatim: "YouTube Music").h2().padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 4)
-                SongList(songs: Array(more.prefix(14)), src: "find")
+                SongList(songs: Array(more.prefix(14)), src: "find", still: true)
             }
             if own.isEmpty, more.isEmpty, f.artists.isEmpty { Text("没有找到。换个写法，或者只写歌手名试试。").font(.zy(16)).foregroundStyle(Color.ink2).padding(20) }
         } else if failed { Text("现在连不上，只能找到你自己的歌。").font(.zy(15)).foregroundStyle(Color.ink3).padding(20) }

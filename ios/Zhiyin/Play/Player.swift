@@ -23,6 +23,10 @@ final class Player {
     var asking = false                       // the page that asks what should play is up
     var loop = false { didSet { now.loop(loop) } }      // this song again and again
     private(set) var waking = false          // pressed, and nothing sounds yet
+    private(set) var waits = false           // and for so long that it has to be said
+    /// What moves with the music moves only while there is some.
+    var sounding: Bool { playing && !waking }
+    @ObservationIgnored private var moved = (at: 0.0, when: Date.distantPast)    // when the song was last seen going on
     private(set) var handing = false         // on its way to YouTube Music
 
     struct Notice: Identifiable, Equatable {
@@ -51,6 +55,7 @@ final class Player {
     @ObservationIgnored private var after: (src: String, at: Double)?    // what was pressed before they were asked
     @ObservationIgnored private var cut: (v: String, when: Date)?        // YouTube was sounding when the app went away
     private(set) var started = false                                     // the engine holds the current song
+    private(set) var seated = false                                      // YouTube's page has its place on the screen, seen or not
 
     var youtube: YouTube { engine(.youtube) as! YouTube }
 
@@ -176,6 +181,12 @@ final class Player {
         }
         elapsed = from; length = current?.d ?? 0
         Task { await fetchWords() }
+    }
+    /// YouTube's page takes a while to come the first time. It is fetched before anything is pressed, so a press is answered at once.
+    func warm() {
+        guard source == .youtube, decided, !started, let s = current else { return }
+        seated = true
+        youtube.warm(s, at: from)
     }
     /// Today's list from its first song, whatever was on.
     func playToday(_ list: [Song]) {
@@ -319,7 +330,7 @@ final class Player {
             Task { await fetchWords() }
             return play ? handOver() : ()
         }
-        started = true; video = false; from = 0; waking = play
+        started = true; video = false; from = 0; waking = play; if source == .youtube { seated = true }
         elapsed = at; length = s.d; seen = (at, wall())
         if upcoming.count < (source == .apple ? AppleMusic.deep : 2) { extend() }
         now.start(s, at: at, next: Array(upcoming), play: play); if loop { now.loop(true) }
@@ -415,6 +426,7 @@ final class Player {
 
     private func set(playing on: Bool) {
         playing = on
+        moved = (elapsed, wall()); if waits { waits = false }
         UIApplication.shared.isIdleTimerDisabled = on && source == .youtube      // the screen going dark would stop it
         if !on { video = false; waking = false; keep() }
         clock?.invalidate(); clock = nil
@@ -427,7 +439,12 @@ final class Player {
         now.look()                               // first: a song may have ended since
         guard started else { return }
         elapsed = now.time
-        if playing { seen = (elapsed, wall()) }
+        if playing {
+            seen = (elapsed, wall())
+            // an engine that says it plays may still be waiting for the network: only a clock that goes on is music
+            if abs(elapsed - moved.at) > 0.01 { moved = (elapsed, wall()); if waits { waits = false; waking = false } }
+            else if !waits, wall().timeIntervalSince(moved.when) > 0.9 { waits = true; waking = true }
+        }
         if now.length > 0 { length = now.length }
         if playing, Date.now.timeIntervalSince(kept) > 8 { keep() }
     }

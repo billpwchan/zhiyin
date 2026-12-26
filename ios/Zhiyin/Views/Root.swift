@@ -14,7 +14,7 @@ struct RootView: View {
         .environment(way).buttonStyle(Press())
         .animation(.easeOut(duration: 0.25), value: shelf.stage == .signedOut)
         .onAppear { if !shelf.today.isEmpty { player.ready(shelf.today) } }
-        .task { await shelf.open(); player.ready(shelf.today) }
+        .task { await shelf.open(); player.ready(shelf.today); try? await Task.sleep(for: .seconds(0.6)); player.warm() }
         .onChange(of: shelf.stage) {
             if shelf.stage == .ready { player.ready(shelf.today) }
             if shelf.stage == .signedOut { way.paths = [:]; way.face = [:]; way.tab = .today; way.settings = false; Asks.shared.clear() }     // nothing of theirs for the next one

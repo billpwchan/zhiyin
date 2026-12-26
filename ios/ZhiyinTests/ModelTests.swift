@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import Zhiyin
@@ -64,6 +65,24 @@ struct ModelTests {
     @Test func sleevesAreAskedForAtTheSizeShown() {
         #expect(Covers.address("https://x.googleusercontent.com/a=w{s}-h{s}-l90-rj", 144)?.absoluteString == "https://x.googleusercontent.com/a=w160-h160-l90-rj")
         #expect(Covers.address("https://i.ytimg.com/vi/K/hq720.jpg", 400)?.absoluteString == "https://i.ytimg.com/vi/K/hq720.jpg")
+    }
+
+    /// An upright photo between two flat colours is cut on its own side; a photo with an edge in it stays whole.
+    @Test func aPhotoSetInAColourLosesTheColour() {
+        func picture(_ paint: (Int, Int) -> (Double, Double, Double)) -> CGImage {
+            let n = 400, c = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            for y in stride(from: 0, to: n, by: 4) { for x in stride(from: 0, to: n, by: 4) { let p = paint(x, y); c.setFillColor(red: p.0, green: p.1, blue: p.2, alpha: 1); c.fill(CGRect(x: x, y: y, width: 4, height: 4)) } }
+            return c.makeImage()!
+        }
+        func skin(_ x: Int, _ y: Int) -> Double { 0.3 + 0.2 * sin(Double(x) / 37) + 0.2 * cos(Double(y) / 29) }
+        let left = Covers.joined(picture { x, y in x < 100 ? (0.8, 0.5, 0.1) : (skin(x, y), 0.3, skin(y, x)) })
+        let l = left ?? .zero
+        #expect(abs(l.minX - 104) < 8 && l.minY == 0 && abs(l.width - 296) < 8 && abs(l.maxX - 400) <= 1)
+        let right = Covers.joined(picture { x, y in x >= 320 ? (0.1, 0.1, 0.2) : (skin(x, y), 0.6, skin(y, x)) })
+        let r = right ?? .zero
+        #expect(r.minX == 0 && abs(r.width - 316) < 8)
+        #expect(Covers.joined(picture { x, y in (skin(x, y), 0.4, skin(y, x)) }) == nil)
+        #expect(Covers.joined(picture { x, y in x < 100 ? (skin(y * 5, x * 7), 0.1, skin(x * 9, y * 3)) : (0.9, skin(x, y), 0.9) }) == nil)     // a wall beside a person
     }
 
     @Test func clocks() { #expect(clock(217.4) == "3:37" && clock(-2) == "0:00") }

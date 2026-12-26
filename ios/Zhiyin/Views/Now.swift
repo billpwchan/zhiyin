@@ -22,10 +22,10 @@ struct NowView: View {
                                 let side = min(r.width - 48, r.height - 8), at = CGRect(x: r.midX - side / 2, y: r.midY - side / 2, width: side, height: side)
                                 if stage.room.width == 0 { stage.room = at } else if at != stage.room { withAnimation(Move.step) { stage.room = at } }
                             }
-                        Titles(song: s).transition(.opacity)
+                        Titles(song: s).transition(.turn)
                     } else {
-                        Beside(song: s).transition(.opacity)
-                        ZStack { if stage.face == .words { WordsView().transition(.opacity) } else { QueueView().transition(.opacity) } }.frame(maxHeight: .infinity)
+                        Beside(song: s).transition(.turn)
+                        ZStack { if stage.face == .words { WordsView().transition(.turn) } else { QueueView().transition(.turn) } }.frame(maxHeight: .infinity)
                     }
                 }
                 .padding(.top, plan.safe.top).padding(.bottom, stage.quiet ? plan.safe.bottom : foot)
@@ -193,7 +193,7 @@ struct Controls: View {
             Button { Bump.press(); player.previous() } label: { GlyphView(.prev, 31).frame(width: 60, height: 64) }.accessibilityLabel(Text("上一首"))
             Spacer(minLength: 0)
             Button { Bump.press(); player.toggle() } label: {
-                PlayGlyph(on: player.playing, size: 31).foregroundStyle(Color.ground).frame(width: 72, height: 72).background(Color.paper, in: .circle)
+                PlayGlyph(on: player.playing, size: 31, waits: player.waits).foregroundStyle(Color.ground).frame(width: 72, height: 72).background(Color.paper, in: .circle)
             }.accessibilityLabel(player.playing ? Text("暂停") : Text("播放"))
             Spacer(minLength: 0)
             Button { Bump.press(); player.next() } label: { GlyphView(.next, 31).frame(width: 60, height: 64) }.accessibilityLabel(Text("下一首"))
@@ -243,7 +243,7 @@ struct Seek: View {
                     Capsule().fill(.white.opacity(held == nil ? 0.86 : 1)).frame(width: max(5, w * k)).animation(held == nil ? .linear(duration: 0.25) : nil, value: k)
                 }
                 .frame(height: held == nil ? 5 : 11).frame(maxHeight: .infinity)
-                .opacity(player.waking ? 0.5 : 1).animation(player.waking ? .easeInOut(duration: 0.6).repeatForever() : Move.quick, value: player.waking)
+                .opacity(player.waits ? 0.5 : 1).animation(Move.quick, value: player.waits)
                 .animation(Move.step, value: held == nil)
                 .contentShape(.rect)
                 .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { g in
@@ -354,20 +354,24 @@ struct Route: UIViewRepresentable {
 /// The sleeve's own light over a whole surface. It drifts while the song plays, drawn by the system without waking the app.
 struct Glow: View {
     var moving = false
-    @State private var light: UIImage?
+    private struct Lit: Identifiable { let id = UUID(), image: UIImage }
+    @State private var lights: [Lit] = []
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         let c = Player.shared.current?.c ?? ""
         ZStack {
             Color.raised
-            if let light { Drift(image: light, moving: moving && !still && Player.shared.playing).id(ObjectIdentifier(light)).transition(.opacity) }      // a layer is painted once: another light is another layer
+            // the next light comes up over the last, which stays until it is covered: no dark between two songs
+            ForEach(lights) { Drift(image: $0.image, moving: moving && !still && Player.shared.sounding).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
             LinearGradient(colors: [.black.opacity(0), .black.opacity(0.28)], startPoint: .center, endPoint: .bottom)
         }
         .ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
-        .onAppear { light = Covers.shared.litAlready(c)?.image }
+        .onAppear { if let l = Covers.shared.litAlready(c) { lights = [Lit(image: l.image)] } }
         .task(id: c) {
-            guard !c.isEmpty, let l = await Covers.shared.light(c), !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.7)) { light = l.image }
+            guard !c.isEmpty, let l = await Covers.shared.light(c), !Task.isCancelled, lights.last?.image !== l.image else { return }
+            withAnimation(.easeOut(duration: 0.7)) { lights.append(Lit(image: l.image)) }
+            try? await Task.sleep(for: .seconds(0.8))
+            if !Task.isCancelled { lights.removeFirst(lights.count - 1) }
         }
     }
 }

@@ -125,9 +125,9 @@ struct SongRow: View {
             Button(action: play) {
                 HStack(spacing: 13) {
                     if let number {
-                        ZStack { if here { Beat(on: player.playing) } else { Text("\(number)").font(.zy(15.5)).monospacedDigit().foregroundStyle(Color.ink3) } }.frame(width: 28)
+                        ZStack { if here { Beat(on: player.sounding) } else { Text("\(number)").font(.zy(15.5)).monospacedDigit().foregroundStyle(Color.ink3) } }.frame(width: 28)
                     } else {
-                        Cover(song, 50, corner: 5).overlay { Color.black.opacity(here ? 0.5 : 0).clipShape(.rect(cornerRadius: 5)).overlay { if here { Beat(on: player.playing) } } }
+                        Cover(song, 50, corner: 5).overlay { Color.black.opacity(here ? 0.5 : 0).clipShape(.rect(cornerRadius: 5)).overlay { if here { Beat(on: player.sounding) } } }
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         SongTitle(song: song, size: 16.5, weight: here ? .semibold : .regular)
@@ -211,6 +211,7 @@ struct SongList: View {
     var mine = false
     var all: [Song]?                         // the list a tap plays through, when only part of it shows
     var src = "pick"
+    var still = false                        // another list each time, not one that changes: nothing slides
 
     var body: some View {
         LazyVStack(spacing: 0) {
@@ -219,7 +220,7 @@ struct SongList: View {
                     Player.shared.play(all ?? songs, at: (all ?? songs).firstIndex(of: s) ?? i, src: src)
                 }.transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(x: -60))))
             }
-        }.padding(.horizontal, 20).animation(Move.step, value: songs.count)
+        }.padding(.horizontal, 20).animation(still ? nil : Move.step, value: songs.count)
     }
 }
 
@@ -232,7 +233,7 @@ struct SongCard: View {
         Button(action: play) {
             VStack(alignment: .leading, spacing: 0) {
                 Cover(song, side, corner: titled ? 4 : 2)
-                    .overlay { if here { ZStack { Color.black.opacity(0.5); if side > 40 { Beat(on: Player.shared.playing) } }.clipShape(.rect(cornerRadius: 4)) } }
+                    .overlay { if here { ZStack { Color.black.opacity(0.5); if side > 40 { Beat(on: Player.shared.sounding) } }.clipShape(.rect(cornerRadius: 4)) } }
                 if titled {
                     SongTitle(song: song, size: 13.5, weight: here ? .semibold : .regular).padding(.top, 7)
                     Text(song.artists).font(.zy(12.5)).foregroundStyle(Color.ink2).lineLimit(1).padding(.top, 1)
@@ -308,7 +309,7 @@ struct PageLight: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.ground
-            if let light {
+            if let light = light ?? Covers.shared.litAlready(cover)?.image {
                 Image(uiImage: light).resizable().frame(height: 760).opacity(0.92)
                     .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.8), location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.transition(.opacity)
             }
@@ -358,7 +359,7 @@ struct PlayDisc: View {
             Bump.press()
             if here { player.toggle() } else if let act { act() } else { player.play(songs, src: src) }
         } label: {
-            PlayGlyph(on: on, size: side * 0.44).foregroundStyle(Color.ground).frame(width: side, height: side).background(Color.paper, in: .circle)
+            PlayGlyph(on: on, size: side * 0.44, waits: here && player.waits).foregroundStyle(Color.ground).frame(width: side, height: side).background(Color.paper, in: .circle)
         }
         .buttonStyle(Press(scale: 0.9)).opacity(songs.isEmpty ? 0.4 : 1).disabled(songs.isEmpty)
         .accessibilityLabel(on ? Text("暂停") : Text("播放"))

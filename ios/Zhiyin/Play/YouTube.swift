@@ -10,22 +10,25 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     private(set) var length = 0.0
     private var up = false, opening = false, want: (v: String, play: Bool, at: Double)?
     private var held = ""                   // the song in the player
-    private var tries = 0
+    private var tries = 0, again = 0
+    private var puts = 0, spoke = false     // the player has answered to the last song it was given
+    private var begun = false               // and its clock is that song's
     private var on = false                  // it should be sounding
     private var changing = false            // on its way to another song: YouTube says "paused" for the one it leaves
     private var fell = 0                    // times the page went down since it last played
+    private var dry = 0                     // times it asked for a song and nothing at all came
     #if DEBUG
     private static let log = Logger(subsystem: "art.billpwchan.zhiyin", category: "youtube")
     #endif
-    let view: WKWebView
+    private(set) var view = WKWebView()
 
-    override init() {
+    override init() { super.init(); view = make() }
+    private func make() -> WKWebView {
         let c = WKWebViewConfiguration()
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         c.allowsPictureInPictureMediaPlayback = false
-        view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: c)
-        super.init()
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: c)
         c.userContentController.add(Relay(self), name: "zy")
         view.navigationDelegate = self
         view.isOpaque = false
@@ -33,6 +36,25 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         view.scrollView.isScrollEnabled = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.accessibilityLabel = String(localized: "YouTube 播放窗口")
+        return view
+    }
+    /// Now and then WebKit's player hangs, and every song given to it hangs as well. Asked again, it may wake; a new page always does.
+    private func parched() {
+        guard on, changing || !begun else { return }
+        dry += 1
+        #if DEBUG
+        Self.log.notice("dry \(self.dry)")
+        #endif
+        switch dry {
+        case 1: put(held, true, time)
+        case 2:
+            let old = view
+            view = make(); view.frame = old.frame; view.autoresizingMask = old.autoresizingMask
+            old.navigationDelegate = nil; old.stopLoading()
+            old.superview?.addSubview(view); old.removeFromSuperview()
+            lost(); want?.play = true; open()
+        default: dry = 0; lost(); on = false; tell?(.failed(-1))
+        }
     }
 
     private func open() {
@@ -43,8 +65,10 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         tries += 1
         let n = tries
         Task {                                  // blocked half-way, the page says nothing at all
-            try? await Task.sleep(for: .seconds(25))
+            try? await Task.sleep(for: .seconds(8 + again * 3))
             guard n == tries, opening else { return }
+            if again < 2 { again += 1; opening = false; return open() }      // what hangs is asked for again: it mostly comes at once then
+            again = 0
             let play = want?.play == true
             lost()
             if play { tell?(.failed(-1)) }
@@ -52,15 +76,30 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     }
 
     func start(_ s: Song, at: Double, next: [Song], play: Bool) {
-        time = at; length = s.d; held = s.v; on = play
+        time = at; length = s.d; held = s.v; on = play; dry = 0
         guard up else { want = (s.v, play, at); return open() }
         put(s.v, play, at)
     }
+    func warm(_ s: Song, at: Double) {
+        guard !up, !opening else { return }
+        time = at; length = s.d; held = s.v; want = (s.v, false, at)
+        open()
+    }
     private func put(_ v: String, _ play: Bool, _ at: Double) {
-        changing = play
+        changing = play; begun = false; spoke = false; puts += 1
+        ask(v, play, at, puts, .now)
+    }
+    /// WebKit plays nothing in a page that has no window yet, and a song asked for too early may hang there for good.
+    private func ask(_ v: String, _ play: Bool, _ at: Double, _ n: Int, _ since: Date) {
+        guard n == puts, up else { return }
+        if play, view.window == nil, Date.now.timeIntervalSince(since) < 3 {
+            Task { try? await Task.sleep(for: .milliseconds(16)); ask(v, play, at, n, since) }
+            return
+        }
         run("\(play ? "yt.loadVideoById" : "yt.cueVideoById")('\(v)',\(Int(at)))")
         let s = held
         if play { Task { try? await Task.sleep(for: .seconds(4)); if changing, held == s { changing = false } } }
+        if play { Task { try? await Task.sleep(for: .seconds(6)); if n == puts, !spoke, on, up { lost(); want?.play = true; open() } } }      // not a word: the page is gone
     }
     func follow(_ next: [Song]) {}
     func play() { on = true; up ? run("yt.playVideo()") : open(); if !up { want?.play = true } }
@@ -70,24 +109,27 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     private func run(_ js: String) { if up { view.evaluateJavaScript(js + ";0") } }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let b = m.body as? [String: Any], let k = b["k"] as? String else { return }
+        guard m.webView === view, let b = m.body as? [String: Any], let k = b["k"] as? String else { return }      // a page that was replaced has nothing more to say
         let n = (b["n"] as? NSNumber)?.doubleValue ?? 0
         #if DEBUG
         if k != "time" { Self.log.notice("\(k, privacy: .public) \(n)") }
         #endif
         switch k {
         case "ready":
-            up = true; opening = false
+            up = true; opening = false; again = 0
             if let w = want { want = nil; put(w.v, w.play, w.at) }
         case "time":
-            guard want == nil else { return }
+            guard want == nil, begun else { return }
             time = n
             if let d = (b["d"] as? NSNumber)?.doubleValue, d > 0 { length = d }
         case "state":
-            switch Int(n) { case 1: on = true; changing = false; fell = 0; tell?(.playing); case 2: if !changing { on = false; tell?(.paused) }; case 0: tell?(.ended()); default: break }
+            spoke = true; if n == 1 || n == 2 { begun = true }
+            switch Int(n) { case 1: on = true; changing = false; fell = 0; dry = 0; tell?(.playing); case 2: if !changing { on = false; tell?(.paused) }; case 0: tell?(.ended()); default: break }
+        case "dry": parched()
         case "error":
+            let asked = on || want?.play == true
             if n < 0 { lost() }
-            tell?(.failed(Int(n)))
+            if asked { tell?(.failed(Int(n))) }      // fetched ahead of time, it fails without a word
         default: break
         }
     }
@@ -101,14 +143,15 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
         #if DEBUG
         Self.log.notice("nav \(e.localizedDescription, privacy: .public)")
         #endif
-        lost(); tell?(.failed(-1))
+        let asked = on || want?.play == true
+        lost(); if asked { tell?(.failed(-1)) }
     }
     /// iOS takes a page's process away when memory is short, now and then at its very start: open it again and go on.
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
         lost()
-        guard on, fell < 3, UIApplication.shared.applicationState == .active else { on = false; tell?(.paused); return }
+        guard fell < 3, UIApplication.shared.applicationState == .active else { on = false; tell?(.paused); return }
         fell += 1
-        want?.play = true
+        want?.play = on
         open()
     }
     /// The page is gone, or never came: the next press opens it again at the same song and place.
@@ -132,7 +175,8 @@ final class YouTube: NSObject, Engine, WKScriptMessageHandler, WKNavigationDeleg
     const say=(k,n,d)=>webkit.messageHandlers.zy.postMessage({k,n,d});let yt;
     function onYouTubeIframeAPIReady(){yt=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,controls:0,fs:0,rel:0,iv_load_policy:3,disablekb:1,origin:'https://art.billpwchan.zhiyin',widget_referrer:'https://art.billpwchan.zhiyin'},
     events:{onReady(){say('ready')},onStateChange(e){say('state',e.data);tick()},onError(e){say('error',e.data)}}})}
-    const tick=()=>{if(yt&&yt.getCurrentTime)say('time',yt.getCurrentTime(),yt.getDuration())};setInterval(tick,250);
+    const tick=()=>{if(yt&&yt.getCurrentTime)say('time',yt.getCurrentTime(),yt.getDuration())};
+    let dry=0;setInterval(()=>{tick();dry=yt&&yt.getPlayerState&&yt.getPlayerState()==3&&!yt.getVideoLoadedFraction()?dry+1:0;if(dry==18){dry=0;say('dry')}},250);
     let n=0;const get=()=>{const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>++n<4?setTimeout(get,700*n):say('error',-1);document.head.append(s)};get()
     </script>
     """
