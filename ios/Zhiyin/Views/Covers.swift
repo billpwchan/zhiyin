@@ -22,6 +22,8 @@ final class Covers {
     }
 
     func ready(_ template: String, _ px: Int) -> UIImage? { memory.object(forKey: "\(template)#\(px)" as NSString) }
+    /// The same sleeve at whatever size it was last shown: it stands in while the size asked for is on its way.
+    func anySize(_ template: String) -> UIImage? { memory.object(forKey: template as NSString) }
 
     func image(_ template: String, _ px: Int) async -> UIImage? {
         let key = "\(template)#\(px)"
@@ -31,7 +33,10 @@ final class Covers {
         let net = net
         let t = Task<UIImage?, Never> {
             let i = await Self.load(url, px, net)
-            if let i { memory.setObject(i, forKey: key as NSString, cost: Int(i.size.width * i.size.height * i.scale * i.scale) * 4) }
+            if let i {
+                memory.setObject(i, forKey: key as NSString, cost: Int(i.size.width * i.size.height * i.scale * i.scale) * 4)
+                if (anySize(template)?.size.width ?? 0) < i.size.width { memory.setObject(i, forKey: template as NSString) }
+            }
             asked[key] = nil
             return i
         }
@@ -113,7 +118,7 @@ struct Cover: View {
         let px = Int(side * scale)
         ZStack {
             Color.white.opacity(0.06)
-            if let i = image ?? Covers.shared.ready(template, px) { Image(uiImage: i).resizable().scaledToFill().transition(.opacity) }
+            if let i = image ?? Covers.shared.ready(template, px) ?? Covers.shared.anySize(template) { Image(uiImage: i).resizable().scaledToFill().transition(.opacity) }
         }
         .frame(width: side, height: side).clipShape(.rect(cornerRadius: corner))
         .task(id: template) {

@@ -107,6 +107,18 @@ final class Walk: XCTestCase {
         open(["-zy.out", "YES"], signedIn: false); shot("56-door", after: 3)
     }
 
+    /// The site can't be reached: what was read before is still there, a page that wasn't says so, and pressing again answers.
+    @MainActor func testOffline() {
+        open(); Thread.sleep(forTimeInterval: 5); app.terminate()
+        open(["-zy.origin", "http://localhost:9"]); shot("60-today", after: 2)
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label IN %@", ["今天", "Today"])).firstMatch.exists)
+        tab(2); app.textFields.firstMatch.tap(); app.typeText("dean\n"); shot("61-search", after: 3)
+        tab(0); at(0.4, 0.62).press(forDuration: 0.9); shot("62-menu", after: 1)
+        let ways = app.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.width > 180 && $0.frame.minX > 20 && $0.frame.maxY < app.frame.height * 0.7 }
+        (ways.first { $0.label.hasPrefix("HeartBreakFast") } ?? ways[safe: 3])?.tap(); shot("63-page", after: 3)
+        press("再试一次", "再試一次", "Try again"); shot("64-again", after: 0.1); shot("65-after", after: 2)
+    }
+
     /// A song held down: next, a song that already waits further on, and not this one.
     @MainActor func testMenu() {
         open(); continueAfterFailure = true
@@ -219,3 +231,5 @@ final class Walk: XCTestCase {
         say("end")
     }
 }
+
+private extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }

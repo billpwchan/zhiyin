@@ -24,13 +24,15 @@ final class Way {
     var settings = false
     var typing = false                       // the keyboard is up: the dock makes room
     var from: [Place: String] = [:]          // pages that grew out of a picture
+    var face: [Place: String] = [:]          // and that picture, so the page has it before it is read
 
     /// `grown`: from its picture, which grows into the page.
-    func open(_ p: Place, grown: Bool = false) {
+    func open(_ p: Place, grown: Bool = false, face: String? = nil) {
         guard !Pinch.busy else { return }
         Player.shared.isOpen = false
         guard paths[tab]?.last != p else { return }
         from[p] = grown ? p.picture : nil
+        if let face { self.face[p] = face }
         paths[tab, default: []].append(p)
     }
     func press(_ t: Tab) {
@@ -259,7 +261,7 @@ struct FaceTile: View {
     let face: Face
     @Environment(Way.self) private var way
     var body: some View {
-        Button { way.open(.artist(id: face.id, name: face.name), grown: true) } label: {
+        Button { way.open(.artist(id: face.id, name: face.name), grown: true, face: face.thumb) } label: {
             VStack(spacing: 8) {
                 Cover(face.thumb, 104, corner: 52).grows(.artist(id: face.id, name: face.name), corner: 52)
                 Text(face.name).font(.zy(13.5)).foregroundStyle(Color.ink).lineLimit(1)
@@ -437,11 +439,16 @@ private struct SwipeBack: UIViewControllerRepresentable {
 
 struct Failed: View {
     var text: LocalizedStringKey = "这一页没有读出来"
-    let retry: () -> Void
+    var retry: (() async -> Void)?      // nil: nothing would come of it
+    @State private var busy = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(text).font(.zy(16)).foregroundStyle(Color.ink2)
-            Button("再试一次", action: retry).font(.zy(16, .semibold)).foregroundStyle(Color.ink)
-        }.padding(20)
+        VStack(spacing: 18) {
+            Text(text).font(.zy(17)).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
+            if let retry { Button { Task { busy = true; await retry(); busy = false } } label: {
+                Text("再试一次").font(.zy(16, .semibold)).foregroundStyle(Color.ground).opacity(busy ? 0 : 1)
+                    .overlay { if busy { ProgressView().tint(Color.ground) } }
+                    .padding(.horizontal, 24).frame(height: 44).background(Color.paper, in: .capsule)
+            }.buttonStyle(Press()).disabled(busy) }
+        }.padding(20).frame(maxWidth: .infinity)
     }
 }

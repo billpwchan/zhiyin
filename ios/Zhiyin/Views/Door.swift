@@ -13,7 +13,9 @@ struct WelcomeView: View {
         ZStack(alignment: .bottom) {
             wall.ignoresSafeArea()
             LinearGradient(stops: [.init(color: .ground.opacity(0), location: 0), .init(color: .ground.opacity(0.86), location: 0.36), .init(color: .ground, location: 0.6)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 520).ignoresSafeArea()
+                .frame(height: 540).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+            LinearGradient(colors: [.ground.opacity(0.7), .ground.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 130).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 0) {
                 Mark(side: 64).padding(.leading, -12)
                 Text("知音").font(.zy(40, .semibold)).foregroundStyle(Color.ink).padding(.top, 14)

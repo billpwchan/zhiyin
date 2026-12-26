@@ -165,7 +165,7 @@ struct Leads: View {
     @Environment(Way.self) private var way
     var body: some View {
         ForEach(song.a.prefix(3), id: \.self) { a in Button { way.open(.artist(id: a.id, name: a.name)) } label: { Label(a.name, systemImage: "music.microphone") } }
-        if let al = song.al, let id = al.id { Button { way.open(.album(id: id, name: al.name)) } label: { Label(al.name, systemImage: "square.stack") } }
+        if let al = song.al, let id = al.id { Button { way.open(.album(id: id, name: al.name), face: song.c) } label: { Label(al.name, systemImage: "square.stack") } }
     }
 }
 

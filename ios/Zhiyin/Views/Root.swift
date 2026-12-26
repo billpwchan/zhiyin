@@ -17,7 +17,7 @@ struct RootView: View {
         .task { await shelf.open(); player.ready(shelf.today) }
         .onChange(of: shelf.stage) {
             if shelf.stage == .ready { player.ready(shelf.today) }
-            if shelf.stage == .signedOut { way.paths = [:]; way.tab = .today; way.settings = false; Asks.shared.clear() }     // nothing of theirs for the next one
+            if shelf.stage == .signedOut { way.paths = [:]; way.face = [:]; way.tab = .today; way.settings = false; Asks.shared.clear() }     // nothing of theirs for the next one
         }
         .onChange(of: shelf.date) { player.ready(shelf.today) }
         .onChange(of: phase) { if phase == .active { Task { await shelf.refresh() } } }
@@ -33,7 +33,7 @@ struct RootView: View {
                     stack(.search) { SearchView() }
                 }
                 .environment(\.plan, plan)
-                .overlay { if shelf.stage == .failed { ZStack { Color.ground.ignoresSafeArea(); Failed(text: "没有连上知音") { Task { await shelf.refresh(force: true) } } } } }
+                .overlay { if shelf.stage == .failed { ZStack { Color.ground.ignoresSafeArea(); Failed(text: "没有连上知音") { await shelf.refresh(force: true) } } } }
                 .modifier(Behind(p: Stage.shared.p))
                 Dock(plan: plan).ignoresSafeArea()
             }
