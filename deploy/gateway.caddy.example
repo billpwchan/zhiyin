@@ -1,5 +1,10 @@
 # A site block for the reverse proxy in front of the container (Caddy on the same Docker network).
 zhiyin.example.com {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+	}
 	encode zstd gzip
 	handle /healthz {
 		respond "ok" 200
